@@ -4,7 +4,7 @@ const sampleFiles=[
   {id:'film',name:'Pacific Coast Run.mp4',bytes:0,mime:'video/mp4',width:1280,height:720,duration:6},
   {id:'vertical',name:'Coastline — Vertical Cut.mp4',bytes:0,mime:'video/mp4',width:720,height:1280,duration:5}
 ].map(a=>({...a,state:'ready',poster:true,preview:true,folder:''}))
-const sample={title:'Pacific Coast Run',date:'',cover:'/coast.jpg',workspace:{name:'Westward Studio',logo:'',accent:'#c47749',id:'',email:''},downloads:true,
+const sample={title:'Pacific Coast Run',date:'',cover:'/coast.jpg',workspace:{name:'Westward Studio',logo:'',accent:'#3158e8',id:'',email:''},downloads:true,
   message:'A motion study along the California coast. Watch the film and take the vertical cut with you.',featured:'film',sections:[{name:'Highlight Film',items:['film']},{name:'Social Clips',items:['vertical']}],files:sampleFiles}
 export async function galleryView(root:HTMLElement,token:string,project=''){
   const demo=token==='sample',g:Gallery=demo?sample:await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))

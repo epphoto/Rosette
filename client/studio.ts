@@ -6,8 +6,20 @@ export function shell(root:HTMLElement,s:Studio,tab:string){
   const w=s.workspace
   const link=(dest:string,name:string,i:string)=>'<a href="#'+dest+'" class="nav-item '+(tab===dest?'active':'')+'" '+(tab===dest?'aria-current="page"':'')+'>'+icon(i)+'<span>'+name+'</span></a>'
   const avatar=w.logo?'<img src="'+esc(w.logo)+'" alt="">':esc(initials(w.name))
-  root.innerHTML='<div class="studio"><aside class="sidebar"><a class="brand-link" href="#overview">'+brand()+'</a><div class="workspace-name"><span class="avatar">'+avatar+'</span><div><b>'+esc(w.name)+'</b><small>Creator workspace</small></div></div><nav aria-label="Workspace navigation">'+link('overview','Overview','grid')+link('projects','Projects','folder')+link('galleries','Galleries','layers')+link('settings','Brand settings','settings')+'</nav><div class="sidebar-end"><div class="storage-side">'+icon('drive')+'<div><b>'+bytes(s.used)+'</b><small>Storage used</small></div></div><button data-logout class="nav-item">'+icon('exit')+'Sign out</button></div></aside><div class="studio-pane"><header class="topbar"><button class="icon mobile-nav" aria-label="Open navigation">'+icon('menu')+'</button><div class="breadcrumb">Workspace '+icon('chevron',13)+' <b>'+(names[tab]||'Project')+'</b></div><span class="top-avatar">'+avatar+'</span></header><main id="studio-main"></main></div></div>'
-  root.querySelector('.mobile-nav')!.addEventListener('click',()=>root.querySelector('.studio')!.classList.toggle('menu-open'))
+  root.innerHTML='<div class="studio"><aside class="sidebar" id="workspace-nav"><a class="brand-link" href="#overview">'+brand()+'</a><div class="workspace-name"><span class="avatar">'+avatar+'</span><div><b>'+esc(w.name)+'</b><small>Creator workspace</small></div></div><nav aria-label="Workspace navigation">'+link('overview','Overview','grid')+link('projects','Projects','folder')+link('galleries','Galleries','layers')+link('settings','Brand settings','settings')+'</nav><div class="sidebar-end"><div class="storage-side">'+icon('drive')+'<div><b>'+bytes(s.used)+'</b><small>Storage used</small></div></div><button data-logout class="nav-item">'+icon('exit')+'Sign out</button></div></aside><button class="nav-scrim" type="button" tabindex="-1" aria-label="Close navigation"></button><div class="studio-pane"><header class="topbar"><button class="icon mobile-nav" aria-label="Open navigation" aria-controls="workspace-nav" aria-expanded="false">'+icon('menu')+'</button><div class="breadcrumb">Workspace '+icon('chevron',13)+' <b>'+(names[tab]||'Project')+'</b></div><span class="top-avatar">'+avatar+'</span></header><main id="studio-main"></main></div></div>'
+  const studio=root.querySelector('.studio')!
+  const menu=root.querySelector<HTMLButtonElement>('.mobile-nav')!
+  function setMenu(open:boolean){
+    studio.classList.toggle('menu-open',open)
+    menu.setAttribute('aria-expanded',String(open))
+    menu.setAttribute('aria-label',open?'Close navigation':'Open navigation')
+    if(open)root.querySelector<HTMLElement>('.sidebar nav a.active')?.focus()
+    else menu.focus()
+  }
+  menu.onclick=()=>setMenu(!studio.classList.contains('menu-open'))
+  root.querySelector('.nav-scrim')!.addEventListener('click',()=>setMenu(false))
+  root.addEventListener('keydown',event=>{if(event.key==='Escape'&&studio.classList.contains('menu-open'))setMenu(false)})
+  root.querySelector('.sidebar nav')!.addEventListener('click',()=>{if(studio.classList.contains('menu-open'))setMenu(false)})
   root.querySelector('[data-logout]')!.addEventListener('click',async()=>{try{await api('auth/signout','POST',{});clearTasks();location.assign('/#signin')}catch{notify('Could not sign out. Try again.')}})
   return root.querySelector<HTMLElement>('#studio-main')!
 }
@@ -37,7 +49,9 @@ export function dashboard(root:HTMLElement,s:Studio,tab:string){
   const output=root.querySelector<HTMLElement>('#project-list')!
   function render(term=''){
     if(!list.length){
-      output.innerHTML='<div class="empty-project"><div class="empty-art">'+icon(galleries?'layers':'folder',37)+'</div><h2>'+(galleries?'No published galleries yet':'Your first project starts here')+'</h2><p>'+(galleries?'Publish a project gallery to see it here.':'Create a project to upload footage, organize edits, and deliver a client gallery.')+'</p>'+(galleries?'<a href="#projects" class="secondary">Open projects</a>':'<button class="primary" data-create>'+icon('plus',16)+'Create your first project</button>')+'</div>';return
+      const empty='<div class="empty-project"><div class="empty-art">'+icon(galleries?'layers':'folder',37)+'</div><h2>'+(galleries?'No published galleries yet':'Your first project starts here')+'</h2><p>'+(galleries?'Publish a project gallery to see it here.':'Create a project to upload footage, organize edits, and deliver a client gallery.')+'</p>'+(galleries?'<a href="#projects" class="secondary">Open projects</a>':'<button class="primary" data-create>'+icon('plus',16)+'Create your first project</button>')+'</div>'
+      output.innerHTML=overview?'<div class="first-project">'+empty+'<a class="sample-tile" href="/g/sample"><img src="/sample/film.jpg" alt=""><div><span>'+icon('play',15)+'Sample gallery</span><h3>Pacific Coast Run</h3></div></a></div>':empty
+      return
     }
     const matches=list.filter(p=>(p.title+' '+p.client).toLowerCase().includes(term.toLowerCase()))
     output.innerHTML=matches.length?'<div class="project-grid">'+(overview&&!term?matches.slice(0,6):matches).map(card).join('')+'</div>':'<p class="quiet">No matching projects.</p>'

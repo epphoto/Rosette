@@ -8,6 +8,7 @@ import { builder } from './builder.ts'
 import { queueHTML,setUploadCallback,taskClick } from './uploads.ts'
 export function mount(host:HTMLElement){
   let generation=0,timer=0,activeProject='',fileTab=false
+  let shownView=''
   const refresh=()=>{void route()}
   async function route(){
     const seq=++generation
@@ -15,7 +16,13 @@ export function mount(host:HTMLElement){
     const params=new URLSearchParams(location.search),hash=location.hash.slice(1),bits=hash.split('/')
     const token=/^\/g\/([\w-]+)\/?$/.exec(location.pathname)?.[1]
     const root=document.createElement('div')
-    const show=()=>{if(seq===generation)host.replaceChildren(root)}
+    const show=()=>{
+      if(seq!==generation)return
+      const view=location.pathname+location.search+'#'+hash+':'+(root.querySelector('.studio')?'studio':'public')
+      if(shownView && view!==shownView)root.classList.add('arriving')
+      shownView=view
+      host.replaceChildren(root)
+    }
     if(!host.firstElementChild)host.innerHTML='<div class="wait">'+brand()+'<p role="status">Opening workspace…</p></div>'
     try{
       if(token||params.has('preview')){

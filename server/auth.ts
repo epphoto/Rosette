@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { cloud, dataDir, query, transaction, required } from './db.ts'
 import { digest, fail, json, opaque, str } from './util.ts'
 const scrypt=promisify(derive)
+const defaultAccent='#3158e8'
 const ttl=7*86400000
 const origin=()=>new URL(process.env.APP_ORIGIN||'http://localhost:3000').origin
 function cookie(id:string,age:number) {
@@ -36,7 +37,7 @@ async function supa(path:string,data:unknown,token?:string,method='POST'){
   return response.json()
 }
 async function bind(id:string,email:string,name:unknown){
-  await query('INSERT INTO workspaces(id,email,name) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',[id,email,str(name||'My studio',100,'business name')])
+  await query('INSERT INTO workspaces(id,email,name,accent) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING',[id,email,str(name||'My studio',100,'business name'),defaultAccent])
 }
 async function limit(key:string){
   const now=Date.now()
@@ -101,7 +102,7 @@ export async function auth(req:Request,action:string,b:Record<string,any>){
   }
   if(action==='signup'){
     const name=str(b.name,100,'business name'),id=randomUUID()
-    const rows=await query('INSERT INTO workspaces(id,email,password,name) VALUES(?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',[id,email,await hash(secret),name])
+    const rows=await query('INSERT INTO workspaces(id,email,password,name,accent) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',[id,email,await hash(secret),name,defaultAccent])
     if(!rows.length)fail(409,'Unable to create this account. Try signing in or resetting your password.')
     return session(id)
   }
