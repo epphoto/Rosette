@@ -1,0 +1,34 @@
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT,
+  name TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '', accent TEXT NOT NULL DEFAULT '#BE5030'
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES workspaces(id), expires BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_owner ON sessions(owner);
+CREATE TABLE IF NOT EXISTS resets (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES workspaces(id), expires BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attempts (
+  id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES workspaces(id), title TEXT NOT NULL,
+  client TEXT NOT NULL, date TEXT NOT NULL, cover TEXT NOT NULL DEFAULT '',
+  folders TEXT NOT NULL, draft TEXT NOT NULL, live TEXT, token TEXT UNIQUE,
+  downloads INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 0,
+  updated BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS projects_owner ON projects(owner,updated);
+CREATE TABLE IF NOT EXISTS assets (
+  id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), filename TEXT NOT NULL,
+  bytes BIGINT NOT NULL, mime TEXT NOT NULL, folder TEXT NOT NULL,
+  object_key TEXT UNIQUE NOT NULL, upload_id TEXT NOT NULL, part_size BIGINT NOT NULL,
+  fingerprint TEXT NOT NULL, state TEXT NOT NULL, preview TEXT NOT NULL DEFAULT '',
+  poster TEXT NOT NULL DEFAULT '', derivative_bytes BIGINT NOT NULL DEFAULT 0, width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0,
+  job TEXT NOT NULL DEFAULT '', lease BIGINT NOT NULL DEFAULT 0, created BIGINT NOT NULL,
+  UNIQUE(project,folder,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS assets_project ON assets(project);
+CREATE INDEX IF NOT EXISTS assets_work ON assets(state,lease);

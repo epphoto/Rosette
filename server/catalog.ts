@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto'
+import { query, transaction } from './db.ts'
+import type { Row } from './db.ts'
+import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
+import * as storage from './storage.ts'
+import { user } from './auth.ts'
+
+export const defaultFolders=['Raw Footage','Project Files','Final Deliverables']
+export const emptyDraft=()=>({message:'',featured:'',sections:[{name:'Highlight Film',items:[]},{name:'Social Clips',items:[]}]})
+export async function owned(id:string,owner:string){
+  const [p]=await query('SELECT * FROM projects WHERE id=? AND owner=?',[id,owner])
+  if(!p)fail(404,'Project unavailable.')
+  return p
+}
+export const assetView=(a:Row)=>({id:a.id,name:a.filename,bytes:Number(a.bytes),mime:a.mime,folder:a.folder,state:a.state,width:a.width,height:a.height,duration:a.duration,poster:!!a.poster,preview:!!a.preview})
+export const projectView=(p:Row)=>({id:p.id,title:p.title,client:p.client,date:p.date,cover:p.cover,published:!!p.live,updated:Number(p.updated),count:Number(p.count||0)})
+export async function projectDetail(p:Row){
+  const files=await query('SELECT * FROM assets WHERE project=? ORDER BY created,id',[p.id])
+  return {...projectView(p),files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),token:p.token||'',downloads:!!p.downloads,revision:p.revision}
+}
+function fields(b:Row){
+  const date=str(b.date||'',10,'date',true)
+  if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))fail(400,'Choose a valid date.')
+  return [str(b.title,160,'project title'),str(b.client,160,'client name'),date,raster(b.cover)]
+}
+export async function projects(req:Request,b:Row,id?:string){
+  const w=await user(req)
+  if(!id&&req.method==='GET'){
+    const ps=await query('SELECT p.id,p.title,p.client,p.date,p.cover,p.live,p.updated,COUNT(a.id) AS count FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id ORDER BY p.updated DESC',['uploading',w.id])
+    const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
+    return json({workspace:w,projects:ps.map(projectView),used:Number(stats.used),pending:Number(stats.pending)})
+  }
+  if(!id&&req.method==='POST'){
+    const id=randomUUID()
+    await query('INSERT INTO projects(id,owner,title,client,date,cover,folders,draft,updated) VALUES(?,?,?,?,?,?,?,?,?)',[id,w.id,...fields(b),JSON.stringify(defaultFolders),JSON.stringify(emptyDraft()),Date.now()])
+    return json({id},201)
+  }
+  const p=await owned(id||'',w.id)
+  if(req.method==='PATCH'){
+    await query('UPDATE projects SET title=?,client=?,date=?,cover=?,updated=? WHERE id=? AND owner=?',[...fields(b),Date.now(),p.id,w.id])
+    return json({ok:true})
+  }
+  if(req.method==='GET')return json(await projectDetail(p))
+  fail(405,'Method unavailable.')
+}
+export async function ownerFile(id:string,owner:string){
+  const [a]=await query('SELECT a.* FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.owner=?',[id,owner])
+  if(!a)fail(404,'File unavailable.')
+  return a
+}
+export async function initFile(p:Row,b:Row){
+  const folder=str(b.folder,80,'folder'),fingerprint=str(b.fingerprint,256,'file fingerprint')
+  if(!JSON.parse(p.folders).includes(folder))fail(400,'Choose a project folder.')
+  if(!Number.isSafeInteger(b.bytes)||b.bytes<1||b.bytes>5*1024**4)fail(400,'Choose a nonempty file under 5 TiB.')
+  if(!/^[0-9a-f]{64}$/.test(fingerprint))fail(400,'Invalid file fingerprint.')
+  str(b.name,255,'filename')
+  const name=b.name,mime=str(b.mime||'application/octet-stream',160,'file type')
+  const lookup=()=>query('SELECT * FROM assets WHERE project=? AND folder=? AND fingerprint=?',[p.id,folder,fingerprint])
+  let [a]=await lookup()
+  if(!a){
+    const id=randomUUID(),key=randomUUID(),upload=await storage.begin(key)
+    try{
+      const rows=await query("INSERT INTO assets(id,project,filename,bytes,mime,folder,object_key,upload_id,part_size,fingerprint,state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?) ON CONFLICT(project,folder,fingerprint) DO NOTHING RETURNING *",[id,p.id,name,b.bytes,mime,folder,key,upload,storage.partSize(b.bytes),fingerprint,Date.now()])
+      if(rows.length)a=rows[0]
+      else {await storage.cleanup({object_key:key,upload_id:upload},true);[a]=await lookup()}
+    }catch(e){await storage.cleanup({object_key:key,upload_id:upload},true).catch(()=>{});throw e}
+  }
+  if(a.bytes!=b.bytes||a.filename!==name)fail(409,'This upload identifier belongs to a different file.')
+  let completed:number[]=[]
+  if(a.state==='uploading'){
+    try{completed=(await storage.parts(a)).filter(x=>x.Size===storage.partLength(a,x.PartNumber)).map(x=>x.PartNumber)}
+    catch(e){
+      if(!storage.missingUpload(e))throw e
+      if(await storage.exists(a.object_key,Number(a.bytes))){
+        await fileAction(a,'finish',{})
+        return json({id:a.id,partSize:Number(a.part_size),done:true,parts:[]})
+      }
+      const replacement=await storage.begin(a.object_key)
+      const changed=await query("UPDATE assets SET upload_id=? WHERE id=? AND upload_id=? AND state='uploading' RETURNING id",[replacement,a.id,a.upload_id])
+      if(!changed.length){
+        await storage.cleanup({...a,upload_id:replacement},true)
+        fail(409,'The upload session changed. Resume again.')
+      }
+    }
+  }
+  return json({id:a.id,partSize:Number(a.part_size),done:a.state!=='uploading',parts:completed})
+}
+export async function fileAction(a:Row,action:string,b:Row){
+  if(action==='part'){
+    const n=b.number
+    if(a.state!=='uploading'||!Number.isInteger(n)||n<1||n>Math.ceil(a.bytes/a.part_size))fail(400,'Invalid upload part.')
+    return json({url:await storage.partUrl(a,n)})
+  }
+  if(action==='finish'){
+    if(a.state==='uploading'){
+      await storage.complete(a)
+      const media=/^(video|image)\//.test(a.mime)||/\.(mp4|mov|mxf|mkv|webm|avi|m4v|mts|m2ts|jpe?g|png|webp|heic|avif)$/i.test(a.filename)
+      await transaction(async q=>{
+        await q("UPDATE assets SET state=? WHERE id=? AND state='uploading'",[media?'processing':'ready',a.id])
+        await q('UPDATE projects SET updated=? WHERE id=?',[Date.now(),a.project])
+      })
+      await storage.cleanup(a,false).catch(()=>{})
+    }
+    return json({ok:true})
+  }
+  if(action==='retry'){
+    await query("UPDATE assets SET state='processing',job='',lease=0 WHERE id=? AND state='failed'",[a.id])
+    return json({ok:true})
+  }
+  if(action==='move'){
+    const folder=str(b.folder,80,'folder'),[p]=await query('SELECT folders FROM projects WHERE id=?',[a.project])
+    if(!JSON.parse(p.folders).includes(folder)||a.state==='uploading')fail(400,'Choose a folder for a completed upload.')
+    const conflict=await query('SELECT id FROM assets WHERE project=? AND folder=? AND fingerprint=? AND id<>?',[a.project,folder,a.fingerprint,a.id])
+    if(conflict.length)fail(409,'This folder already contains the same upload.')
+    await query('UPDATE assets SET folder=? WHERE id=?',[folder,a.id]);return json({ok:true})
+  }
+  fail(404,'Action unavailable.')
+}
+type Section={name:string,items:string[]}
+export type Draft={message:string,featured:string,sections:Section[]}
+async function validatedDraft(project:string,b:Row):Promise<Draft>{
+  if(!b||typeof b!=='object'||!Array.isArray(b.sections)||b.sections.length>60)fail(400,'Choose up to 60 sections.')
+  const ids=new Set((await query("SELECT id FROM assets WHERE project=? AND state<>'uploading'",[project])).map(f=>f.id))
+  const seen=new Set<string>()
+  const sections=b.sections.map((s:Row)=>{
+    const name=str(s?.name,80,'section name')
+    if(!Array.isArray(s.items)||s.items.length>2000)fail(400,'Invalid section items.')
+    const items=s.items.map((id:unknown)=>{if(typeof id!=='string'||!ids.has(id)||seen.has(id))fail(400,'Select each file once from this project.');seen.add(id);return id})
+    return {name,items}
+  })
+  const featured=str(b.featured||'',80,'featured film',true)
+  if(featured&&!seen.has(featured))fail(400,'Add the featured film to a section.')
+  if(featured){
+    const [a]=await query('SELECT mime,filename FROM assets WHERE id=? AND project=?',[featured,project])
+    if(!a||!(/^video\//.test(a.mime)||/\.(mov|mp4|mxf|mkv|webm|avi|m4v|mts|m2ts)$/i.test(a.filename)))fail(400,'Choose a video for the featured film.')
+  }
+  return {message:str(b.message||'',2000,'welcome message',true),featured,sections}
+}
+export async function editorial(p:Row,action:string,b:Row){
+  if(action==='folder'){
+    const name=str(b.name,80,'folder name'),folders=JSON.parse(p.folders)
+    if(folders.length>=75||folders.includes(name))fail(409,'Choose a unique folder name.')
+    folders.push(name)
+    if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
+  }else if(action==='downloads'){
+    if(typeof b.enabled!=='boolean')fail(400,'Set a download preference.')
+    await query('UPDATE projects SET downloads=? WHERE id=?',[b.enabled?1:0,p.id])
+  }else if(action==='draft'||action==='publish'){
+    const draft=await validatedDraft(p.id,b.draft),value=JSON.stringify(draft)
+    if(action==='publish'&&!draft.sections.some(s=>s.items.length))fail(400,'Select at least one gallery item.')
+    const publish=action==='publish'
+    const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?)':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
+    if(!changed.length)fail(409,'This gallery changed in another window. Reload before saving.')
+  }else if(action==='unpublish'){
+    await query('UPDATE projects SET live=NULL,token=NULL,revision=revision+1 WHERE id=?',[p.id])
+  }else if(action==='rotate'){
+    if(!(await query('UPDATE projects SET token=?,revision=revision+1 WHERE id=? AND live IS NOT NULL RETURNING id',[opaque(),p.id])).length)fail(409,'Publish the gallery first.')
+  }else fail(404,'Action unavailable.')
+  return json(await projectDetail((await query('SELECT * FROM projects WHERE id=?',[p.id]))[0]))
+}
+export async function gallery(token:string,preview?:Row){
+  const [p]=preview?[preview]:await query('SELECT * FROM projects WHERE token=? AND live IS NOT NULL',[token])
+  if(!p)fail(404,'This gallery is unavailable.')
+  const draft:Draft=JSON.parse(preview?p.draft:p.live)
+  const ids=new Set(draft.sections.flatMap(s=>s.items))
+  const [w]=await query('SELECT name,logo,accent FROM workspaces WHERE id=?',[p.owner])
+  const files=(await query("SELECT * FROM assets WHERE project=? AND state<>'uploading'",[p.id])).filter(a=>ids.has(a.id)).map(a=>{const {folder,...safe}=assetView(a);return safe})
+  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,...draft,files})
+}
+async function permitted(req:Request,id:string,kind:string,audience:string){
+  if(!['preview','poster','original'].includes(kind))fail(404,'File unavailable.')
+  let a:Row
+  if(audience){
+    const [record]=await query("SELECT a.*,p.live,p.downloads FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.token=? AND p.live IS NOT NULL AND a.state<>'uploading'",[id,audience])
+    if(!record||!(JSON.parse(record.live) as Draft).sections.some(s=>s.items.includes(id)))fail(404,'File unavailable.')
+    if(kind==='original'&&!record.downloads)fail(403,'Original downloads are disabled.')
+    a=record
+  }else a=await ownerFile(id,(await user(req)).id)
+  if(a.state==='uploading'||(kind!=='original'&&(!a[kind]||a.state!=='ready')))fail(404,'Preview unavailable.')
+  return a
+}
+export async function media(req:Request,id:string,kind:string){
+  const audience=new URL(req.url).searchParams.get('gallery')||''
+  await permitted(req,id,kind,audience)
+  const t=ticket({use:'read',id,kind,audience})
+  return new Response(null,{status:307,headers:{Location:'/api/serve/'+t,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}})
+}
+export async function serve(req:Request,t:string){
+  const {use,id,kind,audience}=unticket(t)
+  if(use!=='read')fail(403,'Invalid media link.')
+  const a=await permitted(req,id,kind,audience)
+  const original=kind==='original',key=original?a.object_key:a[kind]
+  const source=await storage.readObject(key,req.headers.get('range'))
+  const headers=new Headers({'Accept-Ranges':'bytes','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+    'Content-Security-Policy':"default-src 'none'; sandbox",'Content-Type':original?'application/octet-stream':kind==='poster'||key.endsWith('.jpg')?'image/jpeg':'video/mp4',
+    'Content-Disposition':original?"attachment; filename*=UTF-8''"+encodeURIComponent(a.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)):'inline'})
+  for(const name of ['Content-Length','Content-Range']){const v=source.headers.get(name);if(v)headers.set(name,v)}
+  return new Response(source.body,{status:source.status,headers})
+}

@@ -1,0 +1,41 @@
+import { auth, user } from './auth.ts'
+import { cloud, query } from './db.ts'
+import { body, fail, HttpError, json, raster, str, unticket } from './util.ts'
+import { editorial, fileAction, gallery, initFile, media, owned, ownerFile, projects, serve } from './catalog.ts'
+import { localPut } from './storage.ts'
+export async function handle(req:Request):Promise<Response>{
+  try{
+    const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,'').split('/'),[route,id,action]=path
+    const method=req.method
+    if(method!=='GET'&&req.headers.has('origin')&&req.headers.get('origin')!==new URL(process.env.APP_ORIGIN||req.url).origin)fail(403,'Request origin is not allowed.')
+    if(route==='local-part'&&method==='PUT'&&!cloud){
+      const t=unticket(id);if(t.use!=='part')fail(403,'Invalid upload.')
+      const [a]=await query("SELECT * FROM assets WHERE id=? AND state='uploading'",[t.id]);if(!a)fail(404,'Upload unavailable.')
+      return localPut(a,t.n,req).catch(errorResponse)
+    }
+    if(route==='media'&&method==='GET')return await media(req,id,action)
+    if(route==='serve'&&method==='GET')return await serve(req,id)
+    if(route==='gallery'&&method==='GET')return await gallery(id)
+    if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))
+    if(route==='projects'&&!action&&['GET','PATCH','POST'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)
+    const w=await user(req)
+    if(route==='workspace'&&method==='PATCH'){
+      const b=await body(req),accent=str(b.accent,7,'accent color')
+      if(!/^#[0-9a-f]{6}$/i.test(accent))fail(400,'Choose a six-digit accent color.')
+      await query('UPDATE workspaces SET name=?,logo=?,accent=? WHERE id=?',[str(b.name,100,'business name'),raster(b.logo),accent,w.id])
+      return json({ok:true})
+    }
+    if(route==='projects'&&id&&action){
+      const p=await owned(id,w.id)
+      if(action==='preview'&&method==='GET')return await gallery('',p)
+      if(method==='POST'){const b=await body(req);return action==='upload'?await initFile(p,b):await editorial(p,action,b)}
+    }
+    if(route==='files'&&method==='POST')return await fileAction(await ownerFile(id,w.id),action,await body(req))
+    fail(404,'Page unavailable.')
+  }catch(e){return errorResponse(e)}
+}
+function errorResponse(e:unknown){
+  if(e instanceof HttpError)return json({error:e.message},e.status)
+  console.error('Frameport request failed:',e instanceof Error?e.name:'Unexpected error')
+  return json({error:'Could not complete this request. Try again or check the server configuration.'},500)
+}
