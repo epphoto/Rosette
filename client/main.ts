@@ -1,5 +1,6 @@
 import { api, ApiError, brand, errorBox, message } from './ui.ts'
 import type { Detail,Studio } from './ui.ts'
+import { homeView } from './home.ts'
 import { authView } from './auth-view.ts'
 import { galleryView } from './gallery.ts'
 import { dashboard, projectHeader, settings, shell } from './studio.ts'
@@ -28,9 +29,13 @@ export function mount(host:HTMLElement){
       if(token||params.has('preview')){
         await galleryView(root,token||'',params.get('preview')||'');show();document.title=(root.querySelector('h1')?.textContent||'Client gallery')+' · Gallery';return
       }
-      if(['signup','signin','forgot'].includes(hash)||params.has('reset')||params.has('confirm')){authView(root,refresh);show();document.title='Creator workspace · Frameport';return}
+      if(['signup','signin','forgot'].includes(hash)||params.has('reset')||params.has('confirm')){authView(root,refresh);show();document.title='Creator workspace · Folio';return}
       let studio:Studio
-      try{studio=await api('projects')}catch(e){if(e instanceof ApiError&&e.status===401){authView(root,refresh);show();return}throw e}
+      try{studio=await api('projects')}catch(e){if(e instanceof ApiError&&e.status===401){
+        if(!hash){homeView(root);document.title='Folio — Film delivery for creative studios'}
+        else{authView(root,refresh);document.title='Creator workspace · Folio'}
+        show();return
+      }throw e}
       if(seq!==generation)return
       const tab=bits[0]||'overview',content=shell(root,studio,tab==='project'?'projects':tab)
       if(tab==='project'&&bits[1]){
@@ -41,9 +46,9 @@ export function mount(host:HTMLElement){
           fileTab=true;fileView(space,p,refresh)
           if(p.files.some(f=>f.state==='processing'))timer=window.setTimeout(()=>{if(!document.querySelector('dialog')&&!document.querySelector('.file-search input:focus'))refresh();else timer=window.setTimeout(refresh,10000)},7000)
         }else builder(space,p)
-        document.title=p.title+' · Frameport'
-      }else if(tab==='settings'){settings(content,studio.workspace,refresh);document.title='Brand settings · Frameport'}
-      else{dashboard(content,studio,['projects','galleries'].includes(tab)?tab:'overview');document.title='Studio workspace · Frameport'}
+        document.title=p.title+' · Folio'
+      }else if(tab==='settings'){settings(content,studio.workspace,refresh);document.title='Brand settings · Folio'}
+      else{dashboard(content,studio,['projects','galleries'].includes(tab)?tab:'overview');document.title='Studio workspace · Folio'}
       show()
     }catch(e){
       root.innerHTML='<div class="wait error-page">'+(token?'':brand())+'<h1>'+(token?'Gallery unavailable':'Unable to open this view')+'</h1>'+errorBox(message(e))+'<button class="secondary" data-reload>Try again</button>'+(token?'':'<a href="/#signin">Go to sign in</a>')+'</div>';root.querySelector('[data-reload]')!.addEventListener('click',refresh);show()

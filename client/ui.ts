@@ -26,8 +26,7 @@ const strokes:Record<string,string>={
   shield:'<path d="m12 2 8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8 12 3 3 5-6"/>',lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>'
 }
 export const icon=(name:string,n=18)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(strokes[name]||'')+'</svg>'
-export const mark=()=>'<img class="mark" src="/icon.svg" width="34" height="34" alt="">'
-export const brand=()=>'<span class="brand">'+mark()+'Frameport</span>'
+export const brand=()=>'<img class="folio-wordmark" src="/folio-wordmark.png" width="416" height="222" alt="Folio">'
 export function bytes(n:number){if(!n)return '0 B';const i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/1024**i).toLocaleString(undefined,{maximumFractionDigits:i?1:0})+' '+['B','KB','MB','GB','TB'][i]}
 export const dateText=(v:string)=>v?new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):''
 export const timeText=(n:number)=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')

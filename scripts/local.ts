@@ -12,8 +12,8 @@ import { handle } from '../server/api.ts'
 if(process.env.APP_MODE==='cloud')throw Error('Use Next.js to run cloud mode.')
 const port=Number(process.env.PORT||3000),base='http://localhost:'+port
 process.env.APP_ORIGIN??=base
-const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Frameport — Creator workspace</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/studio.css"></head><body><div id="app"><div class="wait" role="status">Opening workspace…</div></div><script type="module">import { mount } from "/client/main.ts"; mount(document.getElementById("app"))</script></body></html>'
-const types:Record<string,string>={'.css':'text/css','.jpg':'image/jpeg','.svg':'image/svg+xml','.mp4':'video/mp4'}
+const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Folio — Creator workspace</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/studio.css"></head><body><div id="app"><div class="wait" role="status">Opening workspace…</div></div><script type="module">import { mount } from "/client/main.ts"; mount(document.getElementById("app"))</script></body></html>'
+const types:Record<string,string>={'.css':'text/css','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml','.mp4':'video/mp4'}
 const server=createServer(async (incoming,out)=>{
   try{
     const url=new URL(incoming.url||'/',base)
@@ -48,7 +48,7 @@ const server=createServer(async (incoming,out)=>{
   }catch{if(!out.headersSent)out.writeHead(404);out.end()}
 })
 server.listen(port,'127.0.0.1',()=>{
-  console.log('Frameport is ready at '+base)
+  console.log('Folio is ready at '+base)
   const worker=spawn(process.execPath,['scripts/worker.ts'],{stdio:'inherit',env:process.env})
   function stop(){worker.kill('SIGTERM');server.close();process.exitCode=0}
   process.once('SIGTERM',stop);process.once('SIGINT',stop)

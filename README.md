@@ -1,6 +1,6 @@
-# Frameport
+# Folio
 
-Frameport gives a videographer a private workspace for project files and a branded gallery for each client. A creator can share one film and a few clips while keeping the rest of the shoot private.
+Folio gives a videographer a private workspace for project files and a branded gallery for each client. A creator can share one film and a few clips while keeping the rest of the shoot private.
 
 ## Run it locally
 
@@ -12,7 +12,7 @@ npm run local
 
 Open **http://localhost:3000**. This command starts the app and its preview worker together. Local mode uses Node’s built-in SQLite, private disk-backed multipart storage, and the same TypeScript interface and API handlers as the Next.js app. It runs without installing npm dependencies. Data survives restarts in `.frameport/`. If FFmpeg lives outside your PATH, set `FFMPEG_BIN` to its absolute path in `.env.local`.
 
-1. Create an account with a business name. Open **Brand settings** to add a logo and accent color.
+1. Choose **Create your workspace** on the Folio home page and create an account with a business name. Open **Brand settings** to add a logo and accent color.
 2. Choose **Create your first project**. Enter the client, title, date, and optional cover.
 3. Open **Final Deliverables** and drop your film and social clips. The two files in `public/sample/` ending in `.mp4` are usable test media. Raw footage and edit files can stay in their own folders.
 4. Open **Gallery builder**. Select the items for each section, change their order, choose a featured film, and write a welcome message. **Client-view preview** saves the draft and opens it as the client would see it.

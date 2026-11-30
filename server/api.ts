@@ -36,6 +36,6 @@ export async function handle(req:Request):Promise<Response>{
 }
 function errorResponse(e:unknown){
   if(e instanceof HttpError)return json({error:e.message},e.status)
-  console.error('Frameport request failed:',e instanceof Error?e.name:'Unexpected error')
+  console.error('Folio request failed:',e instanceof Error?e.name:'Unexpected error')
   return json({error:'Could not complete this request. Try again or check the server configuration.'},500)
 }

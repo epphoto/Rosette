@@ -84,7 +84,7 @@ export async function auth(req:Request,action:string,b:Record<string,any>){
         const token=opaque()
         await query('INSERT INTO resets(id,owner,expires) VALUES(?,?,?)',[digest(token),u.id,Date.now()+1800000])
         const dir=join(dataDir,'mail');await mkdir(dir,{recursive:true,mode:0o700})
-        await writeFile(join(dir,randomUUID()+'.txt'),'To: '+email+'\nReset your Frameport password\n'+origin()+'/?reset='+token,{mode:0o600})
+        await writeFile(join(dir,randomUUID()+'.txt'),'To: '+email+'\nReset your Folio password\n'+origin()+'/?reset='+token,{mode:0o600})
       }
     }
     return json({message:'If that email has an account, a reset link is on its way.'})
