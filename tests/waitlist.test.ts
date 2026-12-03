@@ -39,4 +39,34 @@ test('waiting list accepts emails once, ignores bots and never reads the list ba
     assert.equal((await handle(new Request('http://localhost:3000/api/gallery/sample'))).status, 404)
     assert.equal((await handle(new Request('http://localhost:3000/api/projects'))).status, 404)
   } finally { delete process.env.WAITLIST_ONLY }
+
+  // Confirmation email: sent through Resend once per new address; repeats, bots and Resend failures don't change the reply.
+  const sent: any[] = [], realFetch = globalThis.fetch
+  let resendStatus = 200
+  globalThis.fetch = (async (url: any, init: any) => {
+    if (String(url) !== 'https://api.resend.com/emails') return realFetch(url, init)
+    sent.push({ auth: init.headers.Authorization, ...JSON.parse(init.body) })
+    return new Response(JSON.stringify({ id: 'x' }), { status: resendStatus })
+  }) as typeof fetch
+  process.env.RESEND_API_KEY = 're_test'; process.env.MAIL_FROM = 'Rosette <hello@rosette.example>'; process.env.MAIL_REPLY_TO = 'owner@rosette.example'
+  try {
+    assert.equal((await join_({ email: 'Nina@Films.example', role: 'video' })).status, 200)
+    assert.equal(sent.length, 1)
+    assert.deepEqual(sent[0].to, ['nina@films.example'])
+    assert.equal(sent[0].from, 'Rosette <hello@rosette.example>'); assert.equal(sent[0].reply_to, 'owner@rosette.example'); assert.equal(sent[0].auth, 'Bearer re_test')
+    assert.match(sent[0].subject, /waiting list/)
+    assert.match(sent[0].text, /your films/); assert.match(sent[0].text, /http:\/\/localhost:3000\/waitlist/); assert.match(sent[0].html, /Reply to this email/)
+    assert.equal((await join_({ email: 'nina@films.example' })).status, 200)
+    assert.equal(sent.length, 1, 'joining again sends nothing')
+    assert.equal((await join_({ email: 'bot2@spam.example', company: 'Acme' })).status, 200)
+    assert.equal(sent.length, 1, 'bots get nothing')
+    resendStatus = 500
+    const failed = await join_({ email: 'omar@photo.example', role: 'photo' })
+    assert.equal(failed.status, 200); assert.deepEqual(await failed.json(), { ok: true })
+    assert.equal(sent.length, 2); assert.match(sent[1].text, /your photo sets/)
+    assert.equal((await query("SELECT COUNT(*) AS n FROM waitlist WHERE email='omar@photo.example'"))[0].n, 1, 'a failed email still keeps the sign-up')
+  } finally {
+    globalThis.fetch = realFetch
+    delete process.env.RESEND_API_KEY; delete process.env.MAIL_FROM; delete process.env.MAIL_REPLY_TO
+  }
 })

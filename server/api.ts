@@ -13,6 +13,13 @@ function sameOrigin(req:Request){
   const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||new URL(req.url).host).split(',')[0].trim()
   return origin.host===host
 }
+// The public origin this request was made on (APP_ORIGIN when set), for links in emails.
+function siteOrigin(req:Request){
+  if(process.env.APP_ORIGIN)return new URL(process.env.APP_ORIGIN).origin
+  const u=new URL(req.url),host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||u.host).split(',')[0].trim()
+  const proto=(req.headers.get('x-forwarded-proto')||u.protocol.replace(':','')).split(',')[0].trim()
+  return proto+'://'+host
+}
 export async function handle(req:Request):Promise<Response>{
   try{
     const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,'').split('/'),[route,id,action]=path
@@ -28,7 +35,7 @@ export async function handle(req:Request):Promise<Response>{
     if(route==='media'&&method==='GET')return await media(req,id,action)
     if(route==='serve'&&method==='GET')return await serve(req,id)
     if(route==='gallery'&&method==='GET')return await gallery(id)
-    if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req))
+    if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req))
     if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))
     if(route==='projects'&&!action&&['GET','PATCH','POST','DELETE'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)
     const w=await user(req)
