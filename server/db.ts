@@ -26,8 +26,9 @@ type Query = <T extends Row = Row>(sql: string, args?: Bind[]) => Promise<T[]>
 let sqlite: DatabaseSync | undefined
 let pgPool: Promise<Pool> | undefined
 async function pool() {
-  pgPool ??= import('pg').then(({ Pool }) => new Pool({ connectionString: required('DATABASE_URL'),
-    max: 5, options: '-c search_path=frameport', ssl: { rejectUnauthorized: true } }))
+  // Verified TLS: the usual public roots plus Supabase's own CA (see supabase-ca.ts).
+  pgPool ??= Promise.all([import('pg'), import('node:tls'), import('./supabase-ca.ts')]).then(([{ Pool }, tls, { SUPABASE_CA }]) => new Pool({ connectionString: required('DATABASE_URL'),
+    max: 5, options: '-c search_path=frameport', ssl: { rejectUnauthorized: true, ca: [...tls.rootCertificates, SUPABASE_CA] } }))
   return pgPool
 }
 let localInit: Promise<DatabaseSync> | undefined

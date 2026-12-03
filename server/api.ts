@@ -5,13 +5,21 @@ import { editorial, fileAction, gallery, initFile, media, owned, ownerFile, proj
 import { localPut } from './storage.ts'
 import { crm } from './crm.ts'
 import { joinWaitlist } from './waitlist.ts'
+// Writes must come from Rosette's own pages. With APP_ORIGIN set, that exact origin; without it
+// (e.g. a Vercel deployment on several domains), the host the browser addressed this request to.
+function sameOrigin(req:Request){
+  let origin:URL;try{origin=new URL(req.headers.get('origin')!)}catch{return false}
+  if(process.env.APP_ORIGIN)return origin.origin===new URL(process.env.APP_ORIGIN).origin
+  const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||new URL(req.url).host).split(',')[0].trim()
+  return origin.host===host
+}
 export async function handle(req:Request):Promise<Response>{
   try{
     const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,'').split('/'),[route,id,action]=path
     const method=req.method
     // Pre-launch (WAITLIST_ONLY=1, see proxy.ts): joining the list is the only thing the API does.
     if(process.env.WAITLIST_ONLY==='1'&&!(route==='waitlist'&&!id&&method==='POST'))fail(404,'Not found.')
-    if(method!=='GET'&&req.headers.has('origin')&&req.headers.get('origin')!==new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||req.url).origin)fail(403,'Request origin is not allowed.')
+    if(method!=='GET'&&req.headers.has('origin')&&!sameOrigin(req))fail(403,'Request origin is not allowed.')
     if(route==='local-part'&&method==='PUT'&&!cloud){
       const t=unticket(id);if(t.use!=='part')fail(403,'Invalid upload.')
       const [a]=await query("SELECT * FROM assets WHERE id=? AND state='uploading'",[t.id]);if(!a)fail(404,'Upload unavailable.')

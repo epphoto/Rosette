@@ -8,7 +8,7 @@ const scrypt=promisify(derive)
 // New workspaces start their galleries in Rosette rose until the creator picks their own colour.
 const defaultAccent='#c8324a'
 const ttl=7*86400000
-const origin=()=>new URL(process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000').origin
+const origin=()=>new URL(process.env.APP_ORIGIN||'http://localhost:3000').origin
 function cookie(id:string,age:number) {
   return 'fp_session='+id+'; HttpOnly; SameSite=Lax; Path=/; Max-Age='+age+(origin().startsWith('https:')?'; Secure':'')
 }
