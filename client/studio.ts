@@ -148,7 +148,11 @@ function overview(root:HTMLElement,s:Studio){
             :'<div class="ov-calm">'+icon('check',18)+'<p>Nothing waiting. '+(live.length?(live.length===1?'1 gallery is':live.length+' galleries are')+' live.':'Upload footage to a project to start its gallery.')+'</p></div>')+
         '</section>'+
       '</div>'+
-      '<section class="ov-recent'+land(2)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
+      '<section class="ov-metrics'+land(2)+'" aria-labelledby="ov-metrics-title"><header class="ov-metrics-head"><h2 id="ov-metrics-title">Your numbers</h2><span class="subtle">Last 30 days</span><button type="button" class="ov-add" data-add-metric popovertarget="ov-metric-menu" aria-expanded="false" aria-label="Choose overview metrics">'+icon('plus',16)+'<span>Add metric</span></button><div class="ov-menu" id="ov-metric-menu" popover data-metric-menu></div></header>'+
+        '<div class="ov-tiles" data-tiles aria-busy="true"><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div></div>'+
+        '<div class="ov-calm ov-metrics-empty" data-metrics-empty hidden>'+icon('grid',18)+'<p>No metrics on your overview. <button type="button" class="textlink">Choose what to show</button></p></div>'+
+        '<div class="ov-metric" aria-label="Booked revenue" data-metric hidden></div></section>'+
+      '<section class="ov-recent'+land(3)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
         (all>3?'<div class="filter-row"><div class="searchbox">'+icon('search')+'<input type="search" placeholder="Search project or client…" aria-label="Search project or client"></div></div>':'')+
         '<div id="project-list"></div></section>'
     :'<div class="first-project'+land(0)+'"><div class="empty-project"><div class="empty-art">'+icon('folder',37)+'</div><h2>Your first project starts here</h2><p>Create a project to upload footage, organize edits, and deliver a client gallery.</p><button class="primary" data-create>'+icon('plus',16)+'Create your first project</button></div><a class="sample-tile" href="/g/sample"><img src="/sample/film.jpg" alt=""><div><span>'+icon('play',15)+'Sample gallery</span><h3>Pacific Coast Run</h3></div></a></div>')+
@@ -162,6 +166,9 @@ function overview(root:HTMLElement,s:Studio){
   render();root.querySelector('input[type=search]')?.addEventListener('input',e=>render((e.target as HTMLInputElement).value))
   wireList(root)
   if(all)void loadToday(root)
+  const metric=root.querySelector<HTMLElement>('[data-metric]')
+  const metrics=root.querySelector<HTMLElement>('.ov-metrics')
+  if(metric&&metrics)void import('./overview-metrics.ts').then(m=>m.mountOverviewMetrics(metrics)).catch(()=>{})
 }
 async function loadToday(root:HTMLElement){
   const box=root.querySelector<HTMLElement>('[data-today]'),count=root.querySelector<HTMLElement>('[data-due-count]')

@@ -4,12 +4,16 @@ const config: NextConfig = {
   serverExternalPackages: ['pg', '@aws-sdk/client-s3', '@aws-sdk/lib-storage', '@aws-sdk/s3-request-presigner'],
   outputFileTracingIncludes: { '/*': ['./db/migrations/*.sql'] },
   async headers() {
-    return [{ source: '/:path*', headers: [
+    const base = [
       { key: 'Referrer-Policy', value: 'no-referrer' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'X-Frame-Options', value: 'DENY' },
-      { key: 'X-Robots-Tag', value: 'noindex, nofollow' }
-    ] }]
+    ]
+    // Everything stays out of search results except the public waiting list.
+    return [
+      { source: '/:path((?!waitlist$).*)', headers: [...base, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
+      { source: '/waitlist', headers: base },
+    ]
   }
 }
 export default config

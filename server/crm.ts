@@ -49,7 +49,7 @@ function isUnique(e: unknown) {
 const like = (q: string) => '%' + q.toLowerCase().replace(/[\\%_]/g, c => '\\' + c) + '%'
 
 // ---------- ownership checks ----------
-async function own(q: Q, table: 'clients' | 'contacts' | 'opportunities' | 'followups' | 'projects', id: unknown, owner: string, label: string) {
+async function own(q: Q, table: 'clients' | 'contacts' | 'opportunities' | 'followups' | 'projects' | 'markers', id: unknown, owner: string, label: string) {
   if (typeof id !== 'string' || !id) fail(404, label + ' unavailable.')
   const [row] = await q('SELECT * FROM ' + table + ' WHERE id=? AND owner=?', [id, owner])
   if (!row) fail(404, label + ' unavailable.')
@@ -102,6 +102,18 @@ export async function crm(req: Request, parts: string[], w: Row): Promise<Respon
   const b = method === 'GET' ? {} : await body(req)
 
   if (resource === 'overview' && method === 'GET') return overview(w, url)
+  if (resource === 'booked' && method === 'GET') return bookedSince(w, url)
+  if (resource === 'stats' && method === 'GET') return stats(w)
+  if (resource === 'overview-widgets' && method === 'POST') return saveWidgets(w, b)
+  if (resource === 'markers') {
+    if (!id && method === 'GET') return json({ markers: (await query('SELECT id,day,label FROM markers WHERE owner=? ORDER BY day,created LIMIT 200', [w.id])).map(m => ({ id: m.id, date: m.day, label: m.label })) })
+    if (!id && method === 'POST') return createMarker(w, b)
+    if (id && action === 'delete' && method === 'POST') {
+      const m = await own(query, 'markers', id, w.id, 'Marker')
+      await query('DELETE FROM markers WHERE id=? AND owner=?', [m.id, w.id])
+      return json({ ok: true })
+    }
+  }
   if (resource === 'inquiries' && method === 'POST') return createInquiry(w, b)
 
   if (resource === 'opportunities') {
@@ -414,6 +426,66 @@ async function overview(w: Row, url: URL) {
     closeToBooking: close.map(opportunityView),
     counts: { clients: Number(counts.clients), opportunities: Number(counts.opportunities), unlinkedProjects: Number(counts.unlinked) }
   })
+}
+
+// ---------- overview metrics ----------
+export const overviewWidgets = ['revenue', 'completed', 'conversion', 'average', 'chart'] as const
+const STATS_DAYS = 30, DAY_MS = 86_400_000
+
+// The last 30 days against the 30 before them. Money is reported in the currency
+// with the most booked value, since different currencies can't be added together.
+async function stats(w: Row) {
+  const now = Date.now(), cut = now - STATS_DAYS * DAY_MS, since = now - 2 * STATS_DAYS * DAY_MS
+  const [booked, inquiries, delivered, [prefs]] = await Promise.all([
+    query("SELECT booked_at,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
+    query('SELECT created,stage FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
+    query('SELECT delivered_at FROM projects WHERE owner=? AND delivered_at>=?', [w.id, since]),
+    query('SELECT overview_widgets FROM workspaces WHERE id=?', [w.id]),
+  ])
+  const byCurrency = new Map<string, number>()
+  for (const r of booked) byCurrency.set(r.currency, (byCurrency.get(r.currency) || 0) + Number(r.value_cents))
+  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] || 'USD'
+  const period = (from: number, to: number) => {
+    const inside = (t: unknown) => Number(t) >= from && Number(t) < to
+    const sales = booked.filter(r => inside(r.booked_at) && r.currency === currency)
+    const asked = inquiries.filter(r => inside(r.created))
+    return {
+      revenue: sales.reduce((s, r) => s + Number(r.value_cents), 0),
+      priced: sales.filter(r => Number(r.value_cents) > 0).length,
+      booked: booked.filter(r => inside(r.booked_at)).length,
+      completed: delivered.filter(r => inside(r.delivered_at)).length,
+      inquiries: asked.length,
+      converted: asked.filter(r => r.stage === 'booked').length,
+    }
+  }
+  let widgets: string[] | null = null
+  try { const v = JSON.parse(prefs?.overview_widgets || 'null'); if (Array.isArray(v)) widgets = v.filter(x => (overviewWidgets as readonly string[]).includes(x)) } catch { }
+  return json({ days: STATS_DAYS, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? [...overviewWidgets] })
+}
+
+async function saveWidgets(w: Row, b: Row) {
+  if (!Array.isArray(b.widgets) || b.widgets.some((x: unknown) => typeof x !== 'string' || !(overviewWidgets as readonly string[]).includes(x))) fail(400, 'Choose metrics from the list.')
+  const widgets = [...new Set(b.widgets as string[])]
+  await query('UPDATE workspaces SET overview_widgets=? WHERE id=?', [JSON.stringify(widgets), w.id])
+  return json({ widgets })
+}
+
+const MAX_MARKERS = 200
+async function createMarker(w: Row, b: Row) {
+  const date = day(b.date, 'date', false), label = required(b.label, 60, 'label')
+  const [{ n }] = await query('SELECT COUNT(*) AS n FROM markers WHERE owner=?', [w.id])
+  if (Number(n) >= MAX_MARKERS) fail(409, 'You have ' + MAX_MARKERS + ' markers. Remove one to add another.')
+  const id = randomUUID()
+  await query('INSERT INTO markers(id,owner,day,label,created) VALUES(?,?,?,?,?)', [id, w.id, date, label, Date.now()])
+  return json({ id, date, label }, 201)
+}
+
+// Booked jobs since a moment, one row each; the browser buckets them into its own local days.
+async function bookedSince(w: Row, url: URL) {
+  const from = Number(url.searchParams.get('from') || 0)
+  if (!Number.isFinite(from)) fail(400, 'Choose a valid period.')
+  const rows = await query("SELECT booked_at,service,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=? ORDER BY booked_at LIMIT 5000", [w.id, from])
+  return json({ booked: rows.map(r => ({ at: Number(r.booked_at), service: String(r.service || ''), cents: Number(r.value_cents), currency: String(r.currency) })) })
 }
 
 async function listClients(w: Row, search: string) {

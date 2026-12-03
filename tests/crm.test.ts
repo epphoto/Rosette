@@ -188,4 +188,48 @@ test('CRM: inquiry to booking to gallery, duplicate booking, and workspace isola
     const p = c.projects.find((x: any) => x.id === projectId)
     assert.equal(p.published, false); assert.equal(p.token, '')
   })
+
+  await t.test('booked jobs feed the revenue chart and chart markers stay inside their workspace', async () => {
+    const booked = await ok(request('/api/crm/booked?from=0', 'GET', A))
+    assert.ok(booked.booked.length >= 1)
+    assert.ok(booked.booked.every((b: any) => typeof b.at === 'number' && typeof b.cents === 'number' && b.currency))
+    assert.deepEqual((await ok(request('/api/crm/booked?from=0', 'GET', B))).booked.length, (await ok(request('/api/crm/opportunities', 'GET', B))).opportunities.filter((o: any) => o.stage === 'booked').length)
+    assert.equal((await request('/api/crm/booked?from=0')).status, 401)
+
+    assert.deepEqual((await ok(request('/api/crm/markers', 'GET', A))).markers, [])
+    const m = await ok(request('/api/crm/markers', 'POST', A, { date: '2026-11-02', label: 'Raised prices' }), 201)
+    await ok(request('/api/crm/markers', 'POST', A, { date: '2026-10-01', label: 'Launched packages' }), 201)
+    assert.deepEqual((await ok(request('/api/crm/markers', 'GET', A))).markers.map((x: any) => x.label), ['Launched packages', 'Raised prices'])
+    assert.equal((await request('/api/crm/markers', 'POST', A, { date: '2026-02-30', label: 'x' })).status, 400)
+    assert.equal((await request('/api/crm/markers', 'POST', A, { date: '2026-11-02', label: '' })).status, 400)
+    assert.equal((await request('/api/crm/markers', 'POST', A, { date: '2026-11-02', label: 'x'.repeat(61) })).status, 400)
+
+    assert.deepEqual((await ok(request('/api/crm/markers', 'GET', B))).markers, [])
+    assert.equal((await request('/api/crm/markers/' + m.id + '/delete', 'POST', B, {})).status, 404)
+    await ok(request('/api/crm/markers/' + m.id + '/delete', 'POST', A, {}))
+    assert.deepEqual((await ok(request('/api/crm/markers', 'GET', A))).markers.map((x: any) => x.label), ['Launched packages'])
+  })
+
+  await t.test('overview stats count this period and the saved metric choice is per workspace', async () => {
+    const st = await ok(request('/api/crm/stats', 'GET', A))
+    assert.equal(st.days, 30)
+    assert.equal(st.currency, 'USD')
+    assert.ok(st.current.booked >= 1)
+    assert.ok(st.current.revenue >= 450000)
+    assert.ok(st.current.completed >= 1, 'a published gallery counts as a completed job, even after unpublishing')
+    assert.ok(st.current.inquiries >= st.current.converted && st.current.converted >= 1)
+    assert.deepEqual(st.widgets, ['revenue', 'completed', 'conversion', 'average', 'chart'])
+
+    assert.equal((await request('/api/crm/overview-widgets', 'POST', A, { widgets: ['revenue', 'nope'] })).status, 400)
+    assert.equal((await request('/api/crm/overview-widgets', 'POST', A, { widgets: 'revenue' })).status, 400)
+    assert.deepEqual((await ok(request('/api/crm/overview-widgets', 'POST', A, { widgets: ['average', 'average', 'chart'] }))).widgets, ['average', 'chart'])
+    assert.deepEqual((await ok(request('/api/crm/stats', 'GET', A))).widgets, ['average', 'chart'])
+    await ok(request('/api/crm/overview-widgets', 'POST', A, { widgets: [] }))
+    assert.deepEqual((await ok(request('/api/crm/stats', 'GET', A))).widgets, [])
+
+    const other = await ok(request('/api/crm/stats', 'GET', B))
+    assert.deepEqual(other.widgets, ['revenue', 'completed', 'conversion', 'average', 'chart'])
+    assert.equal(other.current.completed, 0)
+    assert.equal((await request('/api/crm/stats')).status, 401)
+  })
 })

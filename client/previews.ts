@@ -103,6 +103,15 @@ const clientHtml = (s: SampleStudio) => '<div class="client-gallery pv-client" s
 // What a client sees once the link is turned off: the real "Gallery unavailable" page.
 const offHtml = () => '<div class="wait error-page"><h1>Gallery unavailable</h1><div class="error" role="presentation">This gallery is unavailable.</div><button class="secondary" tabindex="-1">Try again</button></div>'
 
+// The overview's "Your numbers" tiles (mirrors overview-metrics.ts), with sample figures.
+const NUMBERS: [string, string, string, string, boolean][] = [
+  ['Booked revenue', '$24,700', 'Value of jobs booked', '18.2%', true],
+  ['Jobs completed', '6', 'Galleries delivered to clients', '50.0%', true],
+  ['Inquiry conversion', '42%', 'Inquiries that became bookings', '6.0 pts', true],
+  ['Average job value', '$4,117', 'Booked value per priced job', '4.1%', true],
+]
+const numbersHtml = () => '<section class="ov-metrics"><header class="ov-metrics-head"><h2>Your numbers</h2><span class="subtle">Last 30 days</span><span class="ov-add">' + icon('plus', 16) + '<span>Add metric</span></span></header><div class="ov-tiles pv-tiles">' +
+  NUMBERS.map(([label, value, hint, delta, up]) => '<article class="ov-tile"><div class="ov-tile-body"><h3>' + label + '</h3><b>' + value + '</b><small>' + hint + '</small></div><p class="ov-tile-foot"><span class="ov-delta ' + (up ? 'up' : 'down') + '">' + icon(up ? 'up' : 'down', 14) + delta + '</span> vs prior 30 days</p></article>').join('') + '</div></section>'
 const overviewHtml = () => {
   const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   return '<div class="ov"><header class="ov-head"><div><h1>Studio overview</h1><p class="ov-sub">' + esc(date) + ' · 6 projects · 2 live galleries</p></div><button class="primary big" tabindex="-1">' + icon('plus', 16) + 'New project</button></header>' +
@@ -112,6 +121,7 @@ const overviewHtml = () => {
     '<section class="ov-pane"><header class="ov-pane-head"><h2>Galleries in draft</h2><span class="ov-count">2</span><a class="textlink">All galleries</a></header><ul class="ov-rows">' +
     '<li><a class="ov-thumb"><img alt="" src="/coast.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small></a><a class="secondary small">Build gallery</a></li>' +
     '<li><a class="ov-thumb"><img alt="" src="/sample/photo-coast.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small></a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
+    numbersHtml() +
     '<section class="ov-recent"><div class="section-title"><h2>Recent projects</h2><a class="textlink">View all</a></div><div class="project-grid overview-grid">' +
     ([['Pacific Coast Run', 'Coastline Tours', '/coast.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/sample/photo-coast.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/sample/film.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
       .map(([t, c, img, live, n, d]) => '<a class="project-card"><div class="project-art"><img src="' + img + '" alt=""><span class="status ' + (live ? 'live' : '') + '">' + (live ? 'Published' : 'Private') + '</span></div><div class="project-meta"><h3>' + esc(t) + '</h3><p>' + esc(c) + '</p><div><span>' + icon('file', 14) + n + ' files</span><span>' + dateText(plusDays(d)) + '</span></div></div></a>').join('') +
@@ -135,6 +145,7 @@ const SCREENS: Record<string, Screen> = {
       f.at(2500, () => f.show('client'))
     },
   },
+  numbers: { app: true, url: 'Studio · <b>Overview</b>', html: overviewHtml, crop: { d: { rw: 740, scale: 0.86, focus: '.ov-metrics' }, m: { rw: 430, scale: 0.84, focus: '.ov-metrics' } } },
   client: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },
   privacy: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820], focus: '.featured' }, m: { rw: 430, scale: 0.84, focus: '.featured' } } },
   off: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: offHtml, crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },

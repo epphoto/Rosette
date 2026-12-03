@@ -1,0 +1,114 @@
+// Booked revenue on the Studio overview: the Kokonut metric card, mounted into the overview's HTML.
+import { useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import MetricCard, { type MetricPoint } from '@/components/kokonutui/metric-card'
+import { api, busyForm, dialog, esc, icon, message, notify } from './ui.ts'
+
+interface Booking { at: number, service: string, cents: number, currency: string }
+interface Marker { id: string, date: string, label: string }
+
+const DAYS = 180 // twice the longest period, so 90 days has 90 before it to compare with
+const MAX_SEGMENTS = 4 // the card has four swatches
+
+const dayKey = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+
+// Daily booked value per service, in the creator's main currency, oldest first.
+function series(bookings: Booking[], start: Date) {
+  // Mixed currencies can't be summed; show the one with the most booked value.
+  const byCurrency = new Map<string, number>()
+  for (const b of bookings) byCurrency.set(b.currency, (byCurrency.get(b.currency) || 0) + b.cents)
+  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0][0]
+  const rows = bookings.filter(b => b.currency === currency)
+
+  // The biggest services get their own segment; the rest share "Other".
+  const byService = new Map<string, number>()
+  for (const b of rows) { const s = b.service || 'Other'; byService.set(s, (byService.get(s) || 0) + b.cents) }
+  const ranked = [...byService].sort((a, b) => b[1] - a[1]).map(([s]) => s)
+  const named = ranked.length > MAX_SEGMENTS ? ranked.filter(s => s !== 'Other').slice(0, MAX_SEGMENTS - 1) : ranked
+  const segments = ranked.length > named.length ? [...named, 'Other'] : named
+
+  const index = new Map<string, number>()
+  const data: MetricPoint[] = []
+  for (let i = 0; i < DAYS; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+    index.set(dayKey(d), i)
+    data.push({ date: dayKey(d), parts: segments.map(() => 0) })
+  }
+  for (const b of rows) {
+    const i = index.get(dayKey(new Date(b.at)))
+    if (i === undefined) continue
+    const s = segments.indexOf(b.service || 'Other')
+    data[i].parts[s === -1 ? segments.length - 1 : s] += b.cents / 100
+  }
+  return { data, segments, currency }
+}
+
+const shortDate = (date: string) => new Date(date + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
+// Opens the site's own dialog; resolves with the saved marker, or null if cancelled.
+function addMarkerDialog(): Promise<Marker | null> {
+  return new Promise(resolve => {
+    let saved: Marker | null = null
+    const d = dialog('Add a chart marker', '<form class="form"><label>What happened<input name="label" required maxlength="60" placeholder="e.g. Raised prices, launched a new package"></label><label>Date<input name="date" type="date" required value="' + esc(dayKey(new Date())) + '" max="' + esc(dayKey(new Date())) + '"></label><p class="dialog-note">Markers appear on the Booked revenue chart, so you can see what changed around them.</p><div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button class="primary" type="submit">Add marker</button></div></form>')
+    d.querySelector('[data-cancel]')!.addEventListener('click', () => d.close())
+    d.addEventListener('close', () => resolve(saved), { once: true })
+    const f = d.querySelector('form')!
+    busyForm(f, async () => {
+      const v = new FormData(f)
+      saved = await api<Marker>('crm/markers', 'POST', { date: v.get('date'), label: v.get('label') })
+      d.close()
+    })
+  })
+}
+
+function BookedRevenue({ series: { data, segments, currency }, initialMarkers }: { series: ReturnType<typeof series>, initialMarkers: Marker[] }) {
+  const [markers, setMarkers] = useState(initialMarkers)
+  const sorted = (list: Marker[]) => [...list].sort((a, b) => a.date.localeCompare(b.date))
+  const add = async () => {
+    const m = await addMarkerDialog()
+    if (m) { setMarkers(list => sorted([...list, m])); notify('Marker added') }
+  }
+  const remove = async (m: Marker) => {
+    try {
+      await api('crm/markers/' + m.id + '/delete', 'POST', {})
+      setMarkers(list => list.filter(x => x.id !== m.id))
+      // Undo puts it back as a new marker with the same date and label.
+      notify('Marker removed', { label: 'Undo', run: () => { void api<Marker>('crm/markers', 'POST', { date: m.date, label: m.label }).then(r => setMarkers(list => sorted([...list, r])), e => notify(message(e))) } })
+    } catch (e) { notify(message(e)) }
+  }
+  return <>
+    <MetricCard className="max-w-none" label="Booked revenue" segments={segments} data={data} events={markers.map(m => ({ date: m.date, label: m.label }))} currency={currency} format="currency" />
+    <div className="ov-markers">
+      <span className="subtle">Markers</span>
+      {markers.length
+        ? <ul aria-label="Chart markers">{markers.map(m =>
+          <li key={m.id} className="chip"><span>{m.label}</span><small>{shortDate(m.date)}</small>
+            <button type="button" className="ov-marker-remove" aria-label={'Remove marker ' + m.label} onClick={() => void remove(m)} dangerouslySetInnerHTML={{ __html: icon('close', 13) }} /></li>)}</ul>
+        : <span className="subtle ov-markers-empty">Pin a price change or launch to see its effect.</span>}
+      <button type="button" className="textlink" onClick={() => void add()}>Add marker</button>
+    </div>
+  </>
+}
+
+let root: Root | null = null
+export function unmountBookedRevenue() { root?.unmount(); root = null }
+
+export async function mountBookedRevenue(host: HTMLElement) {
+  // The overview re-renders by replacing its HTML, so drop the last card's root first.
+  root?.unmount(); root = null
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DAYS - 1))
+  const [{ booked }, { markers }] = await Promise.all([
+    api<{ booked: Booking[] }>('crm/booked?from=' + start.getTime()),
+    api<{ markers: Marker[] }>('crm/markers'),
+  ])
+  if (!host.isConnected) return
+  host.hidden = false
+  if (!booked.length) {
+    // Nothing to chart yet: say what fills it instead of leaving a gap.
+    host.innerHTML = '<div class="ov-pane ov-metric-empty"><header class="ov-pane-head"><h2>Booked revenue</h2></header><div class="ov-calm">' + icon('calendar', 18) + '<p>Your booked revenue will chart here. Book a job in <a class="textlink" href="#crm/pipeline">Clients</a> with a value and it shows up by day, by service type.</p></div></div>'
+    return
+  }
+  root = createRoot(host)
+  root.render(<BookedRevenue series={series(booked, start)} initialMarkers={markers} />)
+}

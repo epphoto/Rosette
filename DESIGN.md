@@ -43,7 +43,8 @@ Rosette's visual system: **white and rose**. White ground, black lettering, rose
 ## Waiting list
 
 - `/waitlist` (`client/waitlist.ts`) is a standalone pre-launch page for ads and social links. The wordmark is not a link and nothing on it leads to the home page, sign-in or the sample gallery. Keep it that way.
-- Copy and form on the left (email, an optional Video / Photo / Both choice, one rose button), with the real client-gallery preview on the right. The preview moves below the copy at 1080px and narrower.
+- Copy and form on the left (email, an optional Video / Photo / Both choice, one rose button), with the product tour on the right. The tour moves below the copy at 1080px and narrower.
+- The product tour (`CHAPTERS` in `client/waitlist.ts`) plays one job through seven chapters on the real preview screens: inquiry in the pipeline, upload, folders, build and publish, the client's branded gallery, turning the link off, and the overview's numbers. Under the frame: chapter count, title, one sentence, feature chips, one progress segment per chapter and a Pause button. Together the chapters' chips must cover every feature in the home page's feature banner; when a feature ships or changes, update the chapter that shows it. It autoplays only when motion is allowed and the tab is visible; with reduced motion it waits for a chapter to be chosen.
 - After joining, the form is replaced by a "You're on the list" card with a Copy link to share button. It is the only page the app lets search engines index.
 
 ## Shape and depth

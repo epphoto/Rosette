@@ -24,9 +24,19 @@ test('waiting list accepts emails once, ignores bots and never reads the list ba
   assert.equal((await join_({ email: 'x@other.example' }, 'https://evil.example')).status, 403)
   assert.equal((await handle(new Request('http://localhost:3000/api/waitlist'))).status, 401)
 
+
   const rows = await query('SELECT email,role,source FROM waitlist ORDER BY created')
   assert.deepEqual(rows.map(r => ({ ...r })), [
     { email: 'ava@studio.example', role: 'photo', source: 'instagram' },
     { email: 'leo@studio.example', role: '', source: 'newsscriptletter' }
   ])
+
+  // Pre-launch switch: only joining the list works; every other API answers 404.
+  process.env.WAITLIST_ONLY = '1'
+  try {
+    assert.equal((await join_({ email: 'pre@launch.example' })).status, 200)
+    assert.equal((await handle(new Request('http://localhost:3000/api/auth/signup', { method: 'POST', headers: { origin: 'http://localhost:3000' }, body: '{}' }))).status, 404)
+    assert.equal((await handle(new Request('http://localhost:3000/api/gallery/sample'))).status, 404)
+    assert.equal((await handle(new Request('http://localhost:3000/api/projects'))).status, 404)
+  } finally { delete process.env.WAITLIST_ONLY }
 })

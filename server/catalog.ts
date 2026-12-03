@@ -202,7 +202,7 @@ export async function editorial(p:Row,action:string,b:Row){
     const draft=await validatedDraft(p.id,b.draft),value=JSON.stringify(draft)
     if(action==='publish'&&!draft.sections.some(s=>s.items.length))fail(400,'Select at least one gallery item.')
     const publish=action==='publish'
-    const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?)':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
+    const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?),delivered_at=COALESCE(delivered_at,?)':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque(),Date.now()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
     if(!changed.length)fail(409,'This gallery changed in another window. Reload before saving.')
   }else if(action==='unpublish'){
     await query('UPDATE projects SET live=NULL,token=NULL,revision=revision+1 WHERE id=?',[p.id])

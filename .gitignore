@@ -4,3 +4,4 @@ node_modules/
 !.env.example
 .frameport/
 *.tsbuildinfo
+.DS_Store

@@ -7,6 +7,8 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 ENV NODE_ENV=production
+# Supabase's database pooler presents a certificate from Supabase's own root CA; trust it so TLS stays verified.
+ENV NODE_EXTRA_CA_CERTS=/app/db/supabase-ca.crt
 EXPOSE 3000
 USER node
 CMD ["npm", "start"]

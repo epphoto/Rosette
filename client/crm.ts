@@ -132,7 +132,7 @@ async function overviewView(root: HTMLElement, refresh: () => void) {
     '<div class="metric"><span>' + icon('check') + 'Booked · ' + periodNames[period].toLowerCase() + '</span><b>' + esc(moneyList(data.booked)) + '</b><small>' + bookedCount + ' booking' + (bookedCount === 1 ? '' : 's') + ' · estimated value, not payments collected</small></div></div></section>' +
     '<section class="crm-section" aria-labelledby="close-title"><div class="section-title"><h2 id="close-title">Close to booking</h2><a class="textlink" href="#crm/pipeline">Open pipeline</a></div>' +
     (data.closeToBooking.length ? '<div class="job-list">' + data.closeToBooking.map(j => jobCard(j, false)).join('') + '</div>' : '<div class="panel quiet-panel"><p>No proposals out right now. Jobs you move to “Proposal sent” show up here.</p></div>') + '</section>' + linkNotice
-  wireFollowups(body, refresh)
+  wireFollowups(body, refresh); wireEstimates(body, data.closeToBooking, refresh)
   body.querySelector<HTMLSelectElement>('[data-period]')!.addEventListener('change', e => {
     period = (e.target as HTMLSelectElement).value as Period
     try { localStorage.setItem('folio-crm-period', period) } catch { }
@@ -140,10 +140,38 @@ async function overviewView(root: HTMLElement, refresh: () => void) {
   })
 }
 
+// ---------- estimates ----------
+// Asks what a job is worth and saves it, keeping every other job field as it is.
+// Resolves with the job as saved, the job unchanged if skipped, or null if the dialog was dismissed.
+function estimateDialog(job: Job, opts: { heading?: string, note?: string, submit?: string, skip?: string } = {}): Promise<Job | null> {
+  return new Promise(resolve => {
+    let result: Job | null = null
+    const d = dialog(opts.heading || 'Estimate for “' + job.title + '”', '<form class="form">' + (opts.note ? '<p class="dialog-note">' + esc(opts.note) + '</p>' : '') +
+      '<div class="field-row"><label>Estimated value<input name="value" required inputmode="decimal" placeholder="e.g. 4500" autocomplete="off" value="' + valueInput(job.value) + '"></label><label>Currency<select name="currency">' + options(CURRENCIES, job.currency || 'USD') + '</select></label></div>' +
+      '<div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>' + esc(opts.skip || 'Cancel') + '</button><button class="primary" type="submit">' + esc(opts.submit || 'Save estimate') + '</button></div></form>')
+    const f = d.querySelector('form')!
+    f.querySelector('[data-cancel]')!.addEventListener('click', () => { if (opts.skip) result = job; d.close() })
+    d.addEventListener('close', () => resolve(result), { once: true })
+    busyForm(f, async () => {
+      const v = new FormData(f)
+      await api('crm/opportunities/' + job.id, 'PATCH', { title: job.title, service: job.service, source: job.source, notes: job.notes, shootDate: job.shootDate, value: v.get('value'), currency: v.get('currency') })
+      const saved = await api<{ opportunity: Job }>('crm/opportunities/' + job.id)
+      result = saved.opportunity; d.close()
+    })
+  })
+}
+function wireEstimates(scope: ParentNode, jobs: Job[], refresh: () => void) {
+  scope.querySelectorAll<HTMLButtonElement>('[data-estimate]').forEach(b => b.addEventListener('click', async e => {
+    e.preventDefault(); e.stopPropagation()
+    const job = jobs.find(j => j.id === b.dataset.estimate)
+    if (job && await estimateDialog(job)) { notify('Estimate saved'); refresh() }
+  }))
+}
+
 // ---------- pipeline ----------
 function jobCard(j: Job, withStage = true) {
   return '<article class="job-card stage-' + j.stage + '"><a class="job-link" href="#crm/job/' + esc(j.id) + '"><b>' + esc(j.title) + '</b><span>' + esc(j.clientName) + '</span></a>' +
-    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : '<span class="subtle">No estimate</span>') + (j.shootDate ? '<span>' + icon('film', 13) + dateText(j.shootDate) + '</span>' : '') + '</div>' +
+    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : j.stage === 'lost' ? '<span class="subtle">No estimate</span>' : '<button type="button" class="add-estimate" data-estimate="' + esc(j.id) + '">' + icon('plus', 13) + 'Add estimate</button>') + (j.shootDate ? '<span>' + icon('film', 13) + dateText(j.shootDate) + '</span>' : '') + '</div>' +
     (j.next ? '<div class="job-next ' + dueClass(j.next.due) + '">' + icon('calendar', 13) + '<span>' + esc(dueLabel(j.next.due)) + ' · ' + esc(j.next.action) + '</span></div>' : '') +
     (j.project ? '<a class="job-project" href="#project/' + esc(j.project) + '/gallery">' + icon('layers', 13) + 'Project & gallery</a>' : '') + (withStage ? '<label class="stage-menu"><span class="sr-only">Stage for ' + esc(j.title) + '</span><select data-stage="' + esc(j.id) + '" data-current="' + j.stage + '">' + stageOptions(j.stage) + '</select></label>' : '<span class="status">' + stageName(j.stage) + '</span>') + '</article>'
 }
@@ -161,6 +189,7 @@ async function pipelineView(root: HTMLElement, refresh: () => void) {
     return '<section class="stage-col" role="listitem" aria-label="' + label + '"><header><h2>' + label + '</h2><span class="subtle">' + list.length + ([...totals].some(([, v]) => v) ? ' · ' + [...totals].filter(([, v]) => v).map(([c, v]) => money(v, c)).join(' + ') : '') + '</span></header>' +
       (list.length ? list.map(j => jobCard(j)).join('') : '<p class="col-empty">No jobs</p>') + '</section>'
   }).join('') + '</div>'
+  wireEstimates(body, opportunities, refresh)
   body.addEventListener('change', e => {
     const sel = (e.target as Element).closest<HTMLSelectElement>('[data-stage]')
     if (!sel) return
@@ -217,6 +246,12 @@ function markLost(job: Job, cancelled: () => void, refresh: () => void) {
 // Reuses the project form, prefilled. The server books idempotently: a retry returns the same project.
 // If the client already has projects that aren't tied to a job, offer to book into one of them first.
 async function bookJob(job: Job, cancelled: () => void = () => { }) {
+  // Booked value feeds the overview's revenue chart, so ask once when it's missing.
+  if (!job.value) {
+    const priced = await estimateDialog(job, { heading: 'What is “' + job.title + '” worth?', note: 'Your booked value shows on the Studio overview’s revenue chart. You can change it later from the job.', submit: 'Save & continue', skip: 'Skip for now' })
+    if (!priced) { cancelled(); return }
+    job = priced
+  }
   try {
     const c = await api<{ projects: LinkedProject[], unlinkedProjects: { id: string, title: string, clientText: string }[] }>('crm/clients/' + job.client)
     const name = job.clientName.trim().toLowerCase()
@@ -414,7 +449,7 @@ async function clientView(root: HTMLElement, id: string, refresh: () => void) {
     (c.email || c.phone ? '<p class="client-direct">' + (c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : '') + (c.phone ? '<a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + '</a>' : '') + '</p>' : '') +
     (c.notes ? '<h3>Private notes</h3><p class="pre">' + esc(c.notes) + '</p>' : '') + '</section></aside></div>'
   setCrumbs([['Clients', '#crm'], ['All clients', '#crm/clients'], [c.name, '']], root)
-  log.wire(root); fu.wire(root); wireFollowups(root.querySelector('.next-panel')!, refresh)
+  log.wire(root); fu.wire(root); wireFollowups(root.querySelector('.next-panel')!, refresh); wireEstimates(root, d.opportunities, refresh)
   root.querySelector('[data-inquiry]')!.addEventListener('click', () => inquiryForm({ id: c.id, name: c.name, contacts: d.contacts }))
   root.querySelector('[data-edit]')!.addEventListener('click', () => clientForm(c, refresh))
   root.querySelector('[data-add-contact]')!.addEventListener('click', () => contactForm(c.id, null, refresh))
@@ -430,12 +465,11 @@ export function inquiryForm(preset?: Picked) {
   let picked: Picked | null = preset || null, pickedContact = ''
   const d = dialog('Add inquiry', '<form class="form inquiry-form" novalidate>' +
     '<fieldset class="group"><legend>Client</legend><div class="client-picker"></div></fieldset>' +
-    '<fieldset class="group"><legend>Job</legend><label>Job title<input name="title" required maxlength="160" placeholder="e.g. Spring Product Launch" autocomplete="off"></label></fieldset>' +
+    '<fieldset class="group"><legend>Job</legend><label>Job title<input name="title" required maxlength="160" placeholder="e.g. Spring Product Launch" autocomplete="off"></label><div class="field-row"><label>Estimated value <small>Optional</small><input name="value" inputmode="decimal" placeholder="e.g. 4500" autocomplete="off"></label><label>Currency<select name="currency">' + options(CURRENCIES, 'USD') + '</select></label></div></fieldset>' +
     '<fieldset class="group"><legend>Next follow-up</legend><div class="field-row"><label>Action<input name="followAction" maxlength="160" list="crm-actions" value="Reply to inquiry"></label><label>Due<input name="followDue" type="date" value="' + today() + '"></label></div>' + quickDates() + '<label class="check-line skip-follow"><input type="checkbox" name="skipFollow">No follow-up for now</label><datalist id="crm-actions">' + options(ACTIONS) + '</datalist></fieldset>' +
-    '<details class="more-details"><summary>More details <small>Contact, shoot date, estimate, source, notes</small></summary>' +
+    '<details class="more-details"><summary>More details <small>Contact, shoot date, service, source, notes</small></summary>' +
     '<fieldset class="group"><legend>Contact <small>Optional</small></legend><div class="contact-picker"></div></fieldset>' +
     '<fieldset class="group"><legend>Job details</legend><div class="field-row"><label>Shoot date<input name="shootDate" type="date"></label><label>Service type<select name="service">' + options(SERVICES, '', 'Choose…') + '</select></label></div>' +
-    '<div class="field-row"><label>Estimated value<input name="value" inputmode="decimal" placeholder="e.g. 4500" autocomplete="off"></label><label>Currency<select name="currency">' + options(CURRENCIES, 'USD') + '</select></label></div>' +
     '<label>Lead source<select name="source">' + options(SOURCES, '', 'Choose…') + '</select></label></fieldset>' +
     '<label>Notes <small>Private</small><textarea name="notes" rows="3" maxlength="4000" placeholder="What they asked for, budget, deadlines…"></textarea></label></details>' +
     '<div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button class="primary" type="submit">Save inquiry</button></div></form>')

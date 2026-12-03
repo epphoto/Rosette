@@ -1,0 +1,18 @@
+# Render Blueprint: the pre-launch waiting list as one web service.
+# In Render: New → Blueprint → pick this repository. It asks for DATABASE_URL (from your local .env.cloud).
+# At launch, remove WAITLIST_ONLY and add the hosted settings from README.md (Supabase Auth, R2, worker).
+services:
+  - type: web
+    name: rosette
+    runtime: docker
+    plan: starter
+    healthCheckPath: /waitlist
+    envVars:
+      - key: APP_MODE
+        value: cloud
+      - key: WAITLIST_ONLY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: MEDIA_SIGNING_SECRET
+        generateValue: true
