@@ -87,6 +87,14 @@ export async function cleanup(a:Row,abort:boolean){
   if(!cloud){await rm(partDir(a.upload_id),{recursive:true,force:true});return}
   if(abort){const {sdk,client,Bucket}=await s3();await client.send(new sdk.AbortMultipartUploadCommand({Bucket,Key:a.object_key,UploadId:a.upload_id}))}
 }
+// Permanently removes stored objects (originals and derivatives). Missing keys are ignored.
+export async function removeObjects(keys:string[]){
+  const list=keys.filter(Boolean)
+  if(!list.length)return
+  if(!cloud){await Promise.all(list.map(k=>rm(localPath(k),{force:true})));return}
+  const {sdk,client,Bucket}=await s3()
+  for(let i=0;i<list.length;i+=1000)await client.send(new sdk.DeleteObjectsCommand({Bucket,Delete:{Objects:list.slice(i,i+1000).map(Key=>({Key})),Quiet:true}}))
+}
 export async function readObject(key:string,range?:string|null){
   if(cloud){
     const {sdk,client,Bucket}=await s3(),{getSignedUrl}=await import('@aws-sdk/s3-request-presigner')

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Pool, PoolClient } from 'pg'
@@ -11,6 +11,15 @@ export function required(key: string): string {
   if (!value) throw Error('Missing environment variable ' + key)
   return value
 }
+// Schema changes live in db/migrations as numbered files (0001_initial.sql, 0002_….sql).
+// Each file runs once, in order, and is recorded in schema_migrations.
+export interface Migration { version: string; name: string; sql: string }
+export function migrationFiles(): Migration[] {
+  const dir = resolve('db/migrations')
+  return readdirSync(dir).filter(f => /^\d{4}_[\w-]+\.sql$/.test(f)).sort()
+    .map(f => ({ version: f.slice(0, 4), name: f, sql: readFileSync(resolve(dir, f), 'utf8') }))
+}
+export const migrationTable = 'CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, name TEXT NOT NULL, applied BIGINT NOT NULL)'
 type Bind = string | number | null
 export type Row = Record<string, any>
 type Query = <T extends Row = Row>(sql: string, args?: Bind[]) => Promise<T[]>
@@ -27,7 +36,17 @@ function local() {
     mkdirSync(dataDir,{recursive:true,mode:0o700})
     sqlite = new DatabaseSync(resolve(dataDir,'studio.sqlite'))
     sqlite.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=10000; PRAGMA foreign_keys=ON')
-    sqlite.exec(readFileSync(resolve('db/schema.sql'),'utf8'))
+    sqlite.exec(migrationTable)
+    const done = new Set((sqlite.prepare('SELECT version FROM schema_migrations').all() as { version: string }[]).map(r => r.version))
+    for (const m of migrationFiles()) {
+      if (done.has(m.version)) continue
+      sqlite.exec('BEGIN IMMEDIATE')
+      try {
+        sqlite.exec(m.sql)
+        sqlite.prepare('INSERT INTO schema_migrations (version,name,applied) VALUES (?,?,?)').run(m.version, m.name, Date.now())
+        sqlite.exec('COMMIT')
+      } catch (e) { sqlite.exec('ROLLBACK'); throw e }
+    }
     return sqlite
   })
 }

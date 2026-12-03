@@ -3,6 +3,8 @@ import { cloud, query } from './db.ts'
 import { body, fail, HttpError, json, raster, str, unticket } from './util.ts'
 import { editorial, fileAction, gallery, initFile, media, owned, ownerFile, projects, serve } from './catalog.ts'
 import { localPut } from './storage.ts'
+import { crm } from './crm.ts'
+import { joinWaitlist } from './waitlist.ts'
 export async function handle(req:Request):Promise<Response>{
   try{
     const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,'').split('/'),[route,id,action]=path
@@ -16,9 +18,11 @@ export async function handle(req:Request):Promise<Response>{
     if(route==='media'&&method==='GET')return await media(req,id,action)
     if(route==='serve'&&method==='GET')return await serve(req,id)
     if(route==='gallery'&&method==='GET')return await gallery(id)
+    if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req))
     if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))
-    if(route==='projects'&&!action&&['GET','PATCH','POST'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)
+    if(route==='projects'&&!action&&['GET','PATCH','POST','DELETE'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)
     const w=await user(req)
+    if(route==='crm')return await crm(req,path.slice(1),w)
     if(route==='workspace'&&method==='PATCH'){
       const b=await body(req),accent=str(b.accent,7,'accent color')
       if(!/^#[0-9a-f]{6}$/i.test(accent))fail(400,'Choose a six-digit accent color.')
@@ -36,6 +40,6 @@ export async function handle(req:Request):Promise<Response>{
 }
 function errorResponse(e:unknown){
   if(e instanceof HttpError)return json({error:e.message},e.status)
-  console.error('Folio request failed:',e instanceof Error?e.name:'Unexpected error')
+  console.error('Rosette request failed:',e instanceof Error?e.name:'Unexpected error')
   return json({error:'Could not complete this request. Try again or check the server configuration.'},500)
 }

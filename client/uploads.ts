@@ -4,7 +4,7 @@ export const tasks:Task[]=[]
 let running=0
 export let onComplete=(_project:string)=>{}
 export function setUploadCallback(cb:(project:string)=>void){onComplete=cb}
-function paint(){document.dispatchEvent(new Event('fp-upload'))}
+function paint(){if(typeof document!=='undefined')document.dispatchEvent(new Event('fp-upload'))}
 async function fingerprint(t:Task){
   const file=t.file,chunkSize=8*1024*1024
   // Hash each block with bounded memory, then hash the manifest. A resumed
@@ -56,6 +56,8 @@ async function run(t:Task){
       await api('files/'+init.id+'/finish','POST',{})
     }
     t.loaded=file.size;t.status='Complete';onComplete(t.project)
+    // The file now shows in its folder, so the finished row only lingers briefly.
+    setTimeout(()=>{const i=tasks.indexOf(t);if(i>=0&&t.status==='Complete'){tasks.splice(i,1);paint()}},2500).unref?.()
   }catch(e){t.status=t.paused?'Paused':'Failed';t.error=message(e)}
   finally{t.xhr=undefined;running--;paint();pump()}
 }
@@ -69,7 +71,9 @@ export function enqueue(project:string,folder:string,files:File[]){
   paint();pump()
 }
 export function queueHTML(project?:string){
-  const list=tasks.filter(t=>!project||t.project===project)
+  // Outside a project, only show transfers that still need attention.
+  // A finished upload already shows in the file list, so the queue only shows transfers in progress.
+  const list=tasks.filter(t=>(!project||t.project===project)&&t.status!=='Complete')
   if(!list.length)return ''
   return '<div class="upload-queue">'+list.map(t=>'<div class="upload-row"><div class="upload-name"><b>'+esc(t.file.name)+'</b><small>'+esc(t.status==='Failed'?t.error:t.status)+' · '+bytes(t.loaded)+' / '+bytes(t.file.size)+'</small><progress max="'+t.file.size+'" value="'+t.loaded+'"></progress></div>'+
     (['Failed','Paused','Checking file','Uploading','Queued'].includes(t.status)?'<button class="plain" data-task="'+t.key+'">'+(['Failed','Paused'].includes(t.status)?'Resume':'Pause')+'</button>':icon('check'))+'</div>').join('')+'</div>'

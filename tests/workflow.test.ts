@@ -76,6 +76,9 @@ test('two creator workspaces, a signed-out client, and private media lifecycle',
   })
   const draft={message:'Your films are ready.',featured:f,sections:[{name:'Highlight Film',items:[f]},{name:'Social Clips',items:[s2,s]}]}
   const published=await ok(edit('publish',{revision:before.revision,draft}))
+  // New galleries are private by default: original downloads start off, so this test turns them on first.
+  assert.equal(published.downloads,false)
+  await ok(edit('downloads',{enabled:true}))
   const token=published.token,client='/api/gallery/'+token,media=(id:string,k:string,tok=token)=>'/api/media/'+id+'/'+k+'?gallery='+tok
   async function signed(path:string){const r=await request(path);assert.equal(r.status,307);return r.headers.get('location')!}
   const original=await signed(media(s,'original'))

@@ -2,7 +2,7 @@ import type { NextConfig } from 'next'
 const config: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ['pg', '@aws-sdk/client-s3', '@aws-sdk/lib-storage', '@aws-sdk/s3-request-presigner'],
-  outputFileTracingIncludes: { '/*': ['./db/schema.sql'] },
+  outputFileTracingIncludes: { '/*': ['./db/migrations/*.sql'] },
   async headers() {
     return [{ source: '/:path*', headers: [
       { key: 'Referrer-Policy', value: 'no-referrer' },

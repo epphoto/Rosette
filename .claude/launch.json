@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "folio", "runtimeExecutable": "npm", "runtimeArgs": ["run", "local"], "port": 3000 },
+    { "name": "folio-test", "runtimeExecutable": "env", "runtimeArgs": ["PORT=3001", "APP_ORIGIN=http://localhost:3001", "npm", "run", "local"], "port": 3001 }
+  ]
+}

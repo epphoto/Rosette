@@ -1,0 +1,9 @@
+Self-hosted web fonts used by Folio (latin subsets, from Fontsource).
+
+Inter Tight      — Copyright 2022 The Inter Project Authors. SIL Open Font License 1.1
+Instrument Serif — Copyright 2022 The Instrument Serif Project Authors. SIL Open Font License 1.1
+JetBrains Mono   — Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1
+
+License text: https://openfontlicense.org
+
+Poppins (Indian Type Foundry), SIL Open Font License 1.1. Files: poppins-*.woff2, fetched from Google Fonts.

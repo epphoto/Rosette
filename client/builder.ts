@@ -1,24 +1,90 @@
-import { api, bytes, dialog, esc, icon, message, notify } from './ui.ts'
-import type { Detail } from './ui.ts'
+import { api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify } from './ui.ts'
+import type { Asset, Detail, Draft } from './ui.ts'
+import { steps } from './studio.ts'
+const isVideo=(f?:Asset)=>!!f&&(f.mime.startsWith('video/')||/\.(mp4|m4v|mov|mxf|mkv|webm|avi|mts|m2ts)$/i.test(f.name))
+const isVertical=(f?:Asset)=>!!f&&f.height>f.width&&f.width>0
+const thumb=(f?:Asset)=>f?.poster?'<img alt="" src="'+mediaPath(f.id,'poster')+'">':'<span class="tile-blank">'+icon(isVideo(f)?'film':'image',22)+'</span>'
+const same=(a:Draft|null,b:Draft)=>!!a&&JSON.stringify(a)===JSON.stringify(b)
+
 export function builder(root:HTMLElement,p:Detail){
-  let draft=structuredClone(p.draft),dirty=false,busy=false
+  let draft=structuredClone(p.draft),dirty=false,busy=false,saving=false,timer=0,saveText='All changes saved'
+  let lastUndo:(()=>void)|null=null
   const file=(id:string)=>p.files.find(f=>f.id===id)
-  const options=(values:string[],label:(s:string)=>string,selected='')=>values.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(label(v))+'</option>').join('')
-  const controls=(what:string,i:number,j?:number)=>{
-    const index=j??i,len=j===undefined?draft.sections.length:draft.sections[i].items.length,attrs=' data-i="'+i+'"'+(j===undefined?'':' data-j="'+j+'"')
-    return '<span class="order-controls"><button class="icon" '+attrs+' data-do="up" aria-label="Move '+what+' up" '+(index===0?'disabled':'')+'>'+icon('up',14)+'</button><button class="icon" '+attrs+' data-do="down" aria-label="Move '+what+' down" '+(index===len-1?'disabled':'')+'>'+icon('down',14)+'</button><button class="icon" '+attrs+' data-do="remove" aria-label="Remove '+what+'">'+icon('close',14)+'</button></span>'
+  const itemCount=()=>draft.sections.reduce((n,s)=>n+s.items.length,0)
+  const announce=(text:string)=>{const el=root.querySelector('[data-announce]');if(el){el.textContent='';setTimeout(()=>{el.textContent=text},30)}}
+  const sectionControls=(i:number)=>'<span class="order-controls"><button class="icon" data-i="'+i+'" data-do="up" aria-label="Move section '+esc(draft.sections[i].name)+' up" '+(i===0?'disabled':'')+'>'+icon('up',15)+'</button><button class="icon" data-i="'+i+'" data-do="down" aria-label="Move section '+esc(draft.sections[i].name)+' down" '+(i===draft.sections.length-1?'disabled':'')+'>'+icon('down',15)+'</button><button class="icon" data-i="'+i+'" data-do="remove" aria-label="Remove section '+esc(draft.sections[i].name)+'">'+icon('close',15)+'</button></span>'
+  // One tile per item: the poster frame is the item. Controls sit on the tile; arrows and "Move to" are the keyboard path for drag.
+  function tile(id:string,i:number,j:number){
+    const f=file(id),len=draft.sections[i].items.length,featured=draft.featured===id,name=esc(f?.name||'Missing file')
+    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(featured?'<span class="tile-badge">Featured film</span>':'')+'</div>'+
+      '<div class="tile-meta"><b title="'+name+'">'+name+'</b><span class="tile-tools">'+
+      (isVideo(f)?'<button class="icon" data-feature="'+esc(id)+'" aria-pressed="'+featured+'" aria-label="'+(featured?'Featured film. Click to unset':'Make '+name+' the featured film')+'" title="'+(featured?'Featured film':'Make featured film')+'">'+icon('flag',14)+'</button>':'')+
+      '<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="up" aria-label="Move '+name+' earlier" title="Move earlier" '+(j===0?'disabled':'')+'>'+icon('left',14)+'</button><button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="down" aria-label="Move '+name+' later" title="Move later" '+(j===len-1?'disabled':'')+'>'+icon('right',14)+'</button>'+
+      (draft.sections.length>1?'<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="moveto" aria-label="Move '+name+' to another section" title="Move to section">'+icon('move',14)+'</button>':'')+
+      '<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="remove" aria-label="Remove '+name+' from the gallery" title="Remove">'+icon('close',14)+'</button></span></div></li>'
   }
+  function liveState(){
+    if(!p.published)return {cls:'',text:'Private draft',note:'Only you can see this gallery until you publish it.'}
+    if(!dirty&&same(p.live,draft))return {cls:'live',text:'Live · up to date',note:'Your client sees exactly this version.'}
+    return {cls:'pending',text:'Live · unpublished changes',note:'Your client still sees the last published version.'}
+  }
+  const upToDate=()=>p.published&&!dirty&&same(p.live,draft)
+  const publishHint=()=>!itemCount()?'Add at least one file to a section to publish.':upToDate()?'Nothing new to publish.':!p.downloads?'Downloads are off: your client can watch but not download originals.':''
+  let focusAfter=''
   function render(){
     const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
-    const videos=included.filter(id=>file(id)?.mime.startsWith('video/')||/\.(mp4|m4v|mov|mxf|mkv|webm|avi|mts|m2ts)$/i.test(file(id)?.name||''))
-    root.innerHTML='<div class="builder"><section><div class="section-title"><h2>Gallery content</h2><span class="subtle" id="draft-state">'+(dirty?'Unsaved changes':'Saved draft')+'</span></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label><label>Featured film<select data-feature><option value="">No featured film</option>'+options(videos,id=>file(id)!.name,draft.featured)+'</select></label></div><div class="section-title"><h2>Sections</h2><button class="plain" data-do="section">'+icon('plus',15)+'Add section</button></div>'+
-      draft.sections.map((s,i)=>'<div class="builder-section"><div class="section-row"><input class="section-name" aria-label="Section name" maxlength="80" data-name="'+i+'" value="'+esc(s.name)+'">'+controls('section',i)+'</div>'+
-        s.items.map((id,j)=>'<div class="chosen"><span class="file-icon">'+icon(file(id)?.mime.startsWith('video/')?'film':'file',16)+'</span><div><b>'+esc(file(id)?.name)+'</b><small>'+bytes(file(id)?.bytes||0)+'</small></div>'+controls('item',i,j)+'</div>').join('')+
-        '<label class="add-file">'+icon('plus',15)+'<select data-add="'+i+'" aria-label="Add a file to '+esc(s.name)+'"><option value="">'+(available.length?'Add a project file…':'No more available files')+'</option>'+options(available.map(a=>a.id),id=>file(id)!.folder+' / '+file(id)!.name)+'</select></label></div>').join('')+'</section>'+
-      '<aside class="delivery"><h2>Delivery</h2><span class="status '+(p.published?'live':'')+'">'+(p.published?'Published':'Private draft')+'</span><div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>Applies immediately to the live gallery.</small></div><button data-do="save" class="secondary">Save draft</button><button data-do="preview" class="secondary">'+icon('eye',16)+'Client-view preview</button><button data-do="publish" class="primary">'+icon('layers',16)+(p.published?'Publish changes':'Publish gallery')+'</button>'+
-      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><button class="secondary" data-do="copy">'+icon('link',16)+'Copy link</button><div class="share-actions"><button class="plain" data-do="rotate">Replace link</button><button class="plain danger" data-do="unpublish">Unpublish</button></div></div>':'')+'<div class="form-error" role="alert"></div></aside></div>'
+    const st=liveState(),blocked=!itemCount()||upToDate(),label=p.published?'Publish changes':'Publish gallery'
+    root.innerHTML='<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label><p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p></div>'+
+      '<div class="section-title"><h2>Sections</h2><button class="plain" data-do="section">'+icon('plus',15)+'Add section</button></div>'+
+      draft.sections.map((s,i)=>'<div class="builder-section"><div class="section-row"><label class="section-name-wrap">'+icon('edit',14)+'<input class="section-name" aria-label="Name of section '+(i+1)+' of '+draft.sections.length+'" maxlength="80" data-name="'+i+'" value="'+esc(s.name)+'"></label><span class="subtle">'+s.items.length+'</span>'+sectionControls(i)+'</div>'+
+        '<ul class="tile-grid" data-list="'+i+'">'+s.items.map((id,j)=>tile(id,i,j)).join('')+'<li class="tile tile-add"><button class="add-file" data-pick="'+i+'" '+(available.length?'':'disabled')+'>'+icon('plus',18)+'<span>'+(available.length?'Add files':'All files added')+'</span></button></li></ul></div>').join('')+'</section>'+
+      // One status, in one place: what the client sees, plus whether the draft is saved.
+      '<aside class="delivery" id="delivery"><h2 tabindex="-1">Delivery</h2><span class="status '+st.cls+'">'+st.text+'</span><p class="delivery-note">'+st.note+' <span class="save-state" id="draft-state">'+esc(saveText)+'</span></p><span class="sr-only" aria-live="polite" data-announce></span>'+
+      '<div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>'+(p.published?'<b>Applies to the live gallery right away.</b>':'Off by default. Applies when you publish.')+'</small></div>'+
+      '<button data-do="preview" class="secondary">'+icon('eye',16)+'Preview as client</button><button data-do="publish" class="primary" '+(blocked?'disabled':'')+'>'+icon('layers',16)+label+'</button><p class="delivery-hint" data-hint>'+publishHint()+'</p>'+
+      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><div class="share-actions"><button class="secondary small" data-do="copy">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open</a></div><div class="share-actions"><button class="plain" data-do="rotate">Replace link</button><button class="plain danger" data-do="unpublish">Unpublish</button></div></div>':'')+'<div class="form-error" role="alert"></div></aside>'+
+      '<div class="delivery-bar"><span class="status '+st.cls+'">'+st.text+'</span><button data-do="publish" class="primary small" '+(blocked?'disabled':'')+'>'+label+'</button></div></div>'
+    refreshSteps()
+    // The sticky phone bar steps aside while the full Delivery panel is on screen.
+    const panel=root.querySelector('#delivery'),bar=root.querySelector<HTMLElement>('.delivery-bar')
+    if(panel&&bar&&'IntersectionObserver' in window)new IntersectionObserver(([e])=>bar.classList.toggle('tucked',e.isIntersecting)).observe(panel)
+    if(focusAfter){root.querySelector<HTMLElement>(focusAfter)?.focus();focusAfter=''}
   }
-  function mark(){dirty=true;const label=root.querySelector('#draft-state');if(label)label.textContent='Unsaved changes'}
+  // Keep the project header's delivery steps in step with the builder.
+  function refreshSteps(){const wrap=root.parentElement?.querySelector('.steps-wrap');if(wrap)wrap.innerHTML=steps({...p,draft},'gallery',!upToDate()&&p.published)}
+  function setSave(text:string){saveText=text;const label=root.querySelector('#draft-state');if(label)label.textContent=text}
+  function syncStatus(){
+    const st=liveState()
+    root.querySelectorAll('.delivery .status,.delivery-bar .status').forEach(el=>{el.className='status '+st.cls;el.textContent=st.text})
+    const note=root.querySelector('.delivery-note');if(note)note.firstChild!.textContent=st.note+' '
+    const hint=root.querySelector('[data-hint]');if(hint)hint.textContent=publishHint()
+    root.querySelectorAll<HTMLButtonElement>('[data-do=publish]').forEach(b=>b.disabled=!itemCount()||upToDate())
+    refreshSteps()
+  }
+  // Autosave: edits save themselves shortly after the creator stops.
+  function mark(){dirty=true;setSave('Saving soon…');clearTimeout(timer);timer=window.setTimeout(()=>void autosave(),1200);syncStatus()}
+  async function autosave(){
+    if(!dirty||saving||busy)return
+    saving=true;setSave('Saving…')
+    const snapshot=JSON.stringify(draft)
+    try{
+      p=await api<Detail>('projects/'+p.id+'/draft','POST',{draft,revision:p.revision})
+      if(JSON.stringify(draft)===snapshot){dirty=false;setSave('Draft saved.')}else{saving=false;void autosave();return}
+      syncStatus()
+    }catch(e){setSave('Not saved: '+message(e));announce('Draft not saved. '+message(e))}finally{saving=false}
+  }
+  // Leaving the builder flushes any pending save, and both page listeners go with the view.
+  const unload=(e:BeforeUnloadEvent)=>{if(dirty){void autosave();e.preventDefault()}}
+  const onKey=(e:KeyboardEvent)=>{
+    if(!(e.metaKey||e.ctrlKey)||e.key.toLowerCase()!=='z'||e.shiftKey||!lastUndo)return
+    const t=e.target as HTMLElement|null;if(t?.closest?.('input,textarea'))return
+    e.preventDefault();const run=lastUndo;lastUndo=null;document.getElementById('toast')?.setAttribute('hidden','');run()
+  }
+  const flush=()=>{if(root.isConnected)return;window.removeEventListener('hashchange',flush);window.removeEventListener('beforeunload',unload);document.removeEventListener('keydown',onKey);if(dirty){clearTimeout(timer);void api('projects/'+p.id+'/draft','POST',{draft,revision:p.revision}).catch(()=>{})}}
+  window.addEventListener('hashchange',()=>setTimeout(flush,0))
+  window.addEventListener('beforeunload',unload)
+  document.addEventListener('keydown',onKey)
+
   root.oninput=e=>{
     const v=e.target as HTMLInputElement
     if(v.hasAttribute('data-message')){draft.message=v.value;mark()}
@@ -26,53 +92,111 @@ export function builder(root:HTMLElement,p:Detail){
   }
   root.onchange=async e=>{
     const el=e.target as HTMLInputElement
-    if(el.dataset.add!==undefined&&el.value){draft.sections[Number(el.dataset.add)].items.push(el.value);mark();render()}
-    if(el.hasAttribute('data-feature')){draft.featured=el.value;mark()}
     if(el.hasAttribute('data-downloads')){
       el.disabled=true
-      try{const v=await api<Detail>('projects/'+p.id+'/downloads','POST',{enabled:el.checked});p.downloads=v.downloads;notify('Download setting saved')}
+      try{const v=await api<Detail>('projects/'+p.id+'/downloads','POST',{enabled:el.checked});p.downloads=v.downloads;notify(p.downloads?'Clients can download originals':'Original downloads turned off');syncStatus()}
       catch(e){el.checked=p.downloads;notify(message(e))}finally{el.disabled=false}
     }
   }
-  async function persist(action:string){
-    p=await api<Detail>('projects/'+p.id+'/'+action,'POST',{draft,revision:p.revision})
-    if(action==='draft'||action==='publish'){draft=structuredClone(p.draft);dirty=false}
+  // Media picker: poster frames, grouped by folder, several at once.
+  function pick(section:number){
+    const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
+    const folders=[...new Set(available.map(f=>f.folder))]
+    const d=dialog('Add files to '+draft.sections[section].name,'<form class="picker">'+folders.map(fo=>{const list=available.filter(f=>f.folder===fo);return '<fieldset><legend><span>'+esc(fo)+'</span><button type="button" class="plain" data-all="'+esc(fo)+'">Select all '+list.length+'</button></legend><div class="pick-grid">'+list.map(f=>'<label class="pick-item"><input type="checkbox" name="pick" value="'+esc(f.id)+'" data-folder="'+esc(fo)+'"><span class="pick-thumb">'+thumb(f)+(isVideo(f)?'<i>'+icon('play',11)+'</i>':'')+'</span><span class="pick-name">'+esc(f.name)+'</span></label>').join('')+'</div></fieldset>'}).join('')+
+      '<div class="dialog-actions"><span class="subtle" data-count>0 selected</span><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" disabled>Add files</button></div></form>')
+    d.classList.add('wide-modal')
+    const f=d.querySelector<HTMLFormElement>('form')!,submit=f.querySelector<HTMLButtonElement>('[type=submit]')!
+    const update=()=>{const n=f.querySelectorAll('input:checked').length;f.querySelector('[data-count]')!.textContent=n+' selected';submit.disabled=!n;submit.textContent=n?'Add '+n+' file'+(n===1?'':'s'):'Add files'}
+    f.addEventListener('change',update)
+    f.querySelectorAll<HTMLButtonElement>('[data-all]').forEach(b=>b.addEventListener('click',()=>{const boxes=[...f.querySelectorAll<HTMLInputElement>('input[data-folder="'+CSS.escape(b.dataset.all!)+'"]')],on=!boxes.every(x=>x.checked);boxes.forEach(x=>x.checked=on);update()}))
+    f.querySelector('[data-cancel]')!.addEventListener('click',()=>d.close())
+    let added=0
+    f.addEventListener('submit',e=>{e.preventDefault();const ids=[...f.querySelectorAll<HTMLInputElement>('input:checked')].map(x=>x.value);draft.sections[section].items.push(...ids);added=ids.length;d.close()})
+    d.addEventListener('close',()=>{focusAfter='[data-pick="'+section+'"]';if(added){mark();render();announce(added+' file'+(added===1?'':'s')+' added to '+draft.sections[section].name)}else root.querySelector<HTMLElement>(focusAfter)?.focus()},{once:true})
+  }
+  // Keyboard path for moving a tile to another section.
+  function moveTo(i:number,j:number){
+    const id=draft.sections[i].items[j],name=file(id)?.name||'file'
+    const d=dialog('Move to section','<p class="dialog-note">'+esc(name)+'</p><ul class="book-choices">'+draft.sections.map((s,k)=>k===i?'':'<li><button class="book-choice" data-to="'+k+'">'+icon('layers',16)+'<span><b>'+esc(s.name)+'</b><small>'+s.items.length+' item'+(s.items.length===1?'':'s')+'</small></span>'+icon('right',15)+'</button></li>').join('')+'</ul>')
+    d.querySelectorAll<HTMLButtonElement>('[data-to]').forEach(b=>b.addEventListener('click',()=>{const k=Number(b.dataset.to);draft.sections[i].items.splice(j,1);draft.sections[k].items.push(id);focusAfter='[data-do="remove"][data-i="'+k+'"][data-j="'+(draft.sections[k].items.length-1)+'"]';d.close();mark();render();announce('Moved to '+draft.sections[k].name)}))
   }
   async function operate(action:string){
     if(busy)return
-    busy=true
+    busy=true;clearTimeout(timer)
+    while(saving)await new Promise(r=>setTimeout(r,80))
     root.setAttribute('inert','')
     try{
-      if(action==='save'||action==='preview'){await persist('draft');if(action==='preview'){location.assign('/?preview='+p.id);return}notify('Draft saved')}
-      else {await persist(action);notify(action==='publish'?'Gallery published':action==='rotate'?'New link is ready':'Gallery unpublished')}
-      render()
+      if(action==='preview'){p=await api<Detail>('projects/'+p.id+'/draft','POST',{draft,revision:p.revision});dirty=false;location.assign('/?preview='+p.id);return}
+      const first=!p.published
+      p=await api<Detail>('projects/'+p.id+'/'+action,'POST',{draft,revision:p.revision})
+      if(action==='publish'){draft=structuredClone(p.draft);dirty=false;saveText='Draft saved.';render();published(first);return}
+      notify(action==='rotate'?'New link is ready. The old one no longer works.':'Gallery unpublished. The link no longer works.')
+      focusAfter='[data-do="publish"]';render()
     }catch(e){root.querySelector('.form-error')!.textContent=message(e)}finally{busy=false;root.removeAttribute('inert')}
   }
-  root.onclick=async e=>{
-    const b=(e.target as Element).closest<HTMLElement>('[data-do]');if(!b||busy)return
-    const action=b.dataset.do!,i=Number(b.dataset.i),j=b.dataset.j===undefined?undefined:Number(b.dataset.j)
-    if(action==='copy'){
-      try{await navigator.clipboard.writeText(location.origin+'/g/'+p.token);notify('Gallery link copied')}
-      catch{const field=root.querySelector<HTMLInputElement>('.share-box input')!;field.select();notify('Link selected. Copy it to share.')};return
-    }
-    if(action==='rotate'||action==='unpublish'){
-      const d=dialog(action==='rotate'?'Replace this share link?':'Unpublish this gallery?','<p>The current client link will stop working immediately.</p><div class="dialog-actions"><button class="secondary" data-cancel>Cancel</button><button class="primary" data-yes>'+(action==='rotate'?'Replace link':'Unpublish')+'</button></div>')
-      d.querySelector('[data-cancel]')!.addEventListener('click',()=>d.close());d.querySelector('[data-yes]')!.addEventListener('click',()=>{d.close();void operate(action)});return
-    }
-    if(['save','preview','publish'].includes(action)){await operate(action);return}
-    if(action==='section')draft.sections.push({name:'New section',items:[]})
-    else{
-      const list=j===undefined?draft.sections:draft.sections[i].items,idx=j??i
-      if(action==='remove')list.splice(idx,1)
-      else{
-        const next=idx+(action==='up'?-1:1)
-        if(next<0||next>=list.length)return
-        if(j===undefined)[draft.sections[idx],draft.sections[next]]=[draft.sections[next],draft.sections[idx]]
-        else{const a=draft.sections[i].items;[a[idx],a[next]]=[a[next],a[idx]]}
-      }
-    }
-    if(!draft.sections.some(s=>s.items.includes(draft.featured)))draft.featured=''
-    mark();render()
+  // The delivery moment: sending the link to the client is the main action.
+  function published(first:boolean){
+    const url=location.origin+'/g/'+p.token,hero=file(draft.featured)||file(draft.sections.flatMap(s=>s.items).find(id=>file(id)?.poster)||'')
+    const mail='mailto:'+encodeURIComponent(p.clientEmail||'')+'?subject='+encodeURIComponent('Your gallery is ready: '+p.title)+'&body='+encodeURIComponent('Hi,\n\nYour gallery for '+p.title+' is ready to watch'+(p.downloads?' and download':'')+':\n'+url+'\n')
+    const d=dialog(first?'Your gallery is live':'Changes published','<div class="live-card">'+(hero?.poster?'<img src="'+mediaPath(hero.id,'poster')+'" alt="">':'')+'<div><b>'+esc(p.title)+'</b><small>'+esc(p.client)+' · '+itemCount()+' item'+(itemCount()===1?'':'s')+' · Downloads '+(p.downloads?'on':'off')+'</small></div></div>'+
+      '<label class="check-line live-downloads"><input type="checkbox" data-live-downloads '+(p.downloads?'checked':'')+'>Let your client download originals</label>'+
+      '<label class="live-link">Client link<input readonly value="'+esc(url)+'"></label><div class="dialog-actions live-actions"><a class="secondary" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',16)+'Open live gallery</a><button class="secondary" data-copy-live>'+icon('link',16)+'Copy link</button><a class="primary" data-mail href="'+esc(mail)+'">'+icon('mail',16)+(p.clientEmail?'Email '+esc(p.clientEmail):'Email your client')+'</a></div>')
+    d.querySelector('[data-copy-live]')!.addEventListener('click',()=>void copyLink(url))
+    d.querySelector<HTMLInputElement>('[data-live-downloads]')!.addEventListener('change',async e=>{
+      const box=e.target as HTMLInputElement;box.disabled=true
+      try{const v=await api<Detail>('projects/'+p.id+'/downloads','POST',{enabled:box.checked});p.downloads=v.downloads;d.querySelector('.live-card small')!.textContent=p.client+' · '+itemCount()+' item'+(itemCount()===1?'':'s')+' · Downloads '+(p.downloads?'on':'off')}
+      catch(err){box.checked=p.downloads;notify(message(err))}finally{box.disabled=false}
+    })
+    d.querySelector<HTMLElement>('[data-mail]')!.focus()
+    d.addEventListener('close',()=>{render();root.querySelector<HTMLElement>('[data-do="copy"]')?.focus()},{once:true})
   }
+  root.onclick=async e=>{
+    const t=e.target as Element
+    const pickBtn=t.closest<HTMLButtonElement>('[data-pick]');if(pickBtn){pick(Number(pickBtn.dataset.pick));return}
+    const feat=t.closest<HTMLButtonElement>('[data-feature]')
+    if(feat){const id=feat.dataset.feature!;draft.featured=draft.featured===id?'':id;focusAfter='[data-feature="'+CSS.escape(id)+'"]';mark();render();announce(draft.featured?'Featured film set':'Featured film cleared');return}
+    const b=t.closest<HTMLElement>('[data-do]');if(!b||busy)return
+    const action=b.dataset.do!,i=Number(b.dataset.i),j=b.dataset.j===undefined?undefined:Number(b.dataset.j)
+    if(action==='copy'){void copyLink(location.origin+'/g/'+p.token);return}
+    if(action==='rotate'||action==='unpublish'){
+      const yes=await confirmDialog(action==='rotate'?'Replace this share link?':'Unpublish this gallery?','The current client link will stop working immediately.',action==='rotate'?'Replace link':'Unpublish',action==='unpublish')
+      if(yes)void operate(action);else root.querySelector<HTMLElement>('[data-do="'+action+'"]')?.focus();return
+    }
+    if(action==='preview'||action==='publish'){await operate(action);return}
+    if(action==='moveto'&&j!==undefined){moveTo(i,j);return}
+    if(action==='section'){draft.sections.push({name:'New section',items:[]});mark();render();root.querySelectorAll<HTMLInputElement>('.section-name')[draft.sections.length-1]?.select();return}
+    const list=j===undefined?draft.sections:draft.sections[i].items,idx=j??i
+    if(action==='remove'){
+      const removed=list.splice(idx,1)[0] as any
+      // Remember the featured film whether a single tile or a whole section held it.
+      const featured=draft.featured,heldFeatured=j===undefined?removed.items.includes(featured):removed===featured
+      if(!draft.sections.some(s=>s.items.includes(draft.featured)))draft.featured=''
+      focusAfter=j===undefined?'[data-do="section"]':list.length>idx?'[data-do="remove"][data-i="'+i+'"][data-j="'+idx+'"]':'[data-pick="'+i+'"]'
+      mark();render()
+      const undo=()=>{(list as any[]).splice(idx,0,removed);if(heldFeatured)draft.featured=featured;lastUndo=null;mark();render();announce('Restored')}
+      lastUndo=undo
+      notify(j===undefined?'Section “'+removed.name+'” removed':'Removed from gallery',{label:'Undo',run:undo})
+      return
+    }
+    const next=idx+(action==='up'?-1:1)
+    if(next<0||next>=list.length)return
+    if(j===undefined)[draft.sections[idx],draft.sections[next]]=[draft.sections[next],draft.sections[idx]]
+    else{const a=draft.sections[i].items;[a[idx],a[next]]=[a[next],a[idx]]}
+    focusAfter='[data-do="'+action+'"][data-i="'+(j===undefined?next:i)+'"]'+(j===undefined?':not([data-j])':'[data-j="'+next+'"]')
+    mark();render();announce('Moved to position '+(next+1)+' of '+list.length)
+  }
+  // Drag tiles to reorder within or across sections.
+  let dragging:{i:number,j:number}|null=null
+  root.addEventListener('dragstart',e=>{const el=(e.target as Element).closest<HTMLElement>('[data-drag-i]');if(!el)return;dragging={i:Number(el.dataset.dragI),j:Number(el.dataset.dragJ)};el.classList.add('dragging');e.dataTransfer?.setData('text/plain','')})
+  root.addEventListener('dragend',()=>{dragging=null;root.querySelectorAll('.dragging,.drop-before').forEach(x=>x.classList.remove('dragging','drop-before'))})
+  root.addEventListener('dragover',e=>{if(!dragging)return;const list=(e.target as Element).closest<HTMLElement>('[data-list]');if(!list)return;e.preventDefault();root.querySelectorAll('.drop-before').forEach(x=>x.classList.remove('drop-before'));(e.target as Element).closest('.tile[data-drag-i]')?.classList.add('drop-before')})
+  root.addEventListener('drop',e=>{
+    if(!dragging)return;const list=(e.target as Element).closest<HTMLElement>('[data-list]');if(!list)return;e.preventDefault()
+    const to=Number(list.dataset.list),over=(e.target as Element).closest<HTMLElement>('.tile[data-drag-i]'),items=draft.sections[to].items
+    const [id]=draft.sections[dragging.i].items.splice(dragging.j,1)
+    let at=over&&Number(over.dataset.dragI)===to?Number(over.dataset.dragJ):items.length
+    if(dragging.i===to&&over&&dragging.j<at)at--
+    items.splice(at,0,id);dragging=null;mark();render()
+  })
   render()
 }

@@ -1,0 +1,463 @@
+// CRM: clients, contacts, opportunities (jobs), activity history and follow-ups.
+// Every query is scoped to the signed-in workspace (owner). Any id supplied by the
+// browser is re-checked against that workspace before it is read, changed or linked.
+import { randomUUID } from 'node:crypto'
+import { query, transaction } from './db.ts'
+import type { Row } from './db.ts'
+import { body, fail, json, str } from './util.ts'
+import { defaultFolders, emptyDraft, projectFields } from './catalog.ts'
+
+
+type Q = typeof query
+
+export const stages = ['new', 'conversation', 'proposal', 'booked', 'lost'] as const
+const openStages = ['new', 'conversation', 'proposal']
+const activityKinds = ['call', 'email', 'meeting', 'note']
+const currencies = ['USD', 'CAD', 'EUR', 'GBP', 'AUD']
+const stageNames: Record<string, string> = { new: 'New inquiry', conversation: 'In conversation', proposal: 'Proposal sent', booked: 'Booked', lost: 'Lost' }
+
+// ---------- validation ----------
+const text = (v: unknown, max: number, label: string) => str(v ?? '', max, label, true)
+const required = (v: unknown, max: number, label: string) => str(v, max, label)
+function day(v: unknown, label: string, optional = true) {
+  const d = str(v ?? '', 10, label, optional)
+  if (d && (!/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d)) || new Date(d).toISOString().slice(0, 10) !== d)) fail(400, 'Choose a valid ' + label + '.')
+  return d
+}
+function email(v: unknown) {
+  const e = text(v, 254, 'email').toLowerCase()
+  if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) fail(400, 'Enter a valid email address.')
+  return e
+}
+// Accepts 1500, "1500", "1,500.50" or "$1,500". Returns integer cents.
+export function cents(v: unknown): number {
+  if (v === undefined || v === null || v === '') return 0
+  const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.replace(/[\s,$]/g, '') : ''
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(s)) fail(400, 'Enter the estimated value as a number, like 2500 or 2500.00.')
+  const [whole, frac = ''] = s.split('.')
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2))
+}
+function currency(v: unknown) {
+  const c = String(v || 'USD').toUpperCase()
+  if (!currencies.includes(c)) fail(400, 'Choose a supported currency.')
+  return c
+}
+function isUnique(e: unknown) {
+  const err = e as { code?: string, message?: string }
+  return err?.code === '23505' || /UNIQUE constraint failed/i.test(err?.message || '')
+}
+const like = (q: string) => '%' + q.toLowerCase().replace(/[\\%_]/g, c => '\\' + c) + '%'
+
+// ---------- ownership checks ----------
+async function own(q: Q, table: 'clients' | 'contacts' | 'opportunities' | 'followups' | 'projects', id: unknown, owner: string, label: string) {
+  if (typeof id !== 'string' || !id) fail(404, label + ' unavailable.')
+  const [row] = await q('SELECT * FROM ' + table + ' WHERE id=? AND owner=?', [id, owner])
+  if (!row) fail(404, label + ' unavailable.')
+  return row
+}
+async function log(q: Q, w: Row, client: string, opportunity: string | null, kind: string, text: string) {
+  await q('INSERT INTO activities(id,owner,client,opportunity,kind,body,author,author_name,created) VALUES(?,?,?,?,?,?,?,?,?)',
+    [randomUUID(), w.id, client, opportunity, kind, text, w.id, w.name, Date.now()])
+}
+const touch = (q: Q, client: string) => q('UPDATE clients SET updated=? WHERE id=?', [Date.now(), client])
+
+// ---------- views ----------
+const clientView = (c: Row) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone, notes: c.notes, created: Number(c.created), updated: Number(c.updated) })
+const contactView = (k: Row) => ({ id: k.id, client: k.client, name: k.name, email: k.email, phone: k.phone, role: k.role })
+const opportunityView = (o: Row) => ({
+  id: o.id, client: o.client, clientName: o.client_name ?? '', contact: o.contact || '', contactName: o.contact_name ?? '',
+  title: o.title, service: o.service, source: o.source, notes: o.notes, value: Number(o.value_cents), currency: o.currency,
+  shootDate: o.shoot_date, stage: o.stage, lostReason: o.lost_reason, project: o.project || '', bookedAt: o.booked_at ? Number(o.booked_at) : 0,
+  created: Number(o.created), updated: Number(o.updated)
+})
+const followupView = (f: Row) => ({
+  id: f.id, client: f.client, clientName: f.client_name ?? '', opportunity: f.opportunity || '', opportunityTitle: f.opportunity_title ?? '',
+  action: f.action, due: f.due, doneAt: f.done_at ? Number(f.done_at) : 0
+})
+const activityView = (a: Row) => ({ id: a.id, client: a.client, opportunity: a.opportunity || '', opportunityTitle: a.opportunity_title ?? '', kind: a.kind, body: a.body, authorName: a.author_name, created: Number(a.created) })
+// Gallery state is read live from the project row, so unpublishing or replacing a link shows here immediately.
+const projectLinkView = (p: Row) => ({ id: p.id, title: p.title, clientText: p.client, date: p.date, published: !!p.live && !!p.token, token: p.live ? p.token || '' : '', updated: Number(p.updated) })
+
+const opportunitySelect = 'SELECT o.*,c.name AS client_name,k.name AS contact_name FROM opportunities o JOIN clients c ON c.id=o.client LEFT JOIN contacts k ON k.id=o.contact'
+const followupSelect = 'SELECT f.*,c.name AS client_name,o.title AS opportunity_title FROM followups f JOIN clients c ON c.id=f.client LEFT JOIN opportunities o ON o.id=f.opportunity'
+const activitySelect = 'SELECT a.*,o.title AS opportunity_title FROM activities a LEFT JOIN opportunities o ON o.id=a.opportunity'
+
+async function nextFollowups(owner: string) {
+  const rows = await query('SELECT id,opportunity,client,action,due FROM followups WHERE owner=? AND done_at IS NULL ORDER BY due,created', [owner])
+  const byOpportunity = new Map<string, Row>(), byClient = new Map<string, Row>()
+  for (const f of rows) {
+    if (f.opportunity && !byOpportunity.has(f.opportunity)) byOpportunity.set(f.opportunity, { id: f.id, action: f.action, due: f.due })
+    if (!byClient.has(f.client)) byClient.set(f.client, { id: f.id, action: f.action, due: f.due })
+  }
+  return { byOpportunity, byClient }
+}
+function totals(rows: Row[]) {
+  return rows.map(r => ({ currency: r.currency, cents: Number(r.total), count: Number(r.n) }))
+}
+
+// ---------- router ----------
+export async function crm(req: Request, parts: string[], w: Row): Promise<Response> {
+  const [resource, id, action] = parts, method = req.method
+  const url = new URL(req.url)
+  const b = method === 'GET' ? {} : await body(req)
+
+  if (resource === 'overview' && method === 'GET') return overview(w, url)
+  if (resource === 'inquiries' && method === 'POST') return createInquiry(w, b)
+
+  if (resource === 'opportunities') {
+    if (!id && method === 'GET') {
+      const { byOpportunity } = await nextFollowups(w.id)
+      const rows = await query(opportunitySelect + ' WHERE o.owner=? ORDER BY o.updated DESC', [w.id])
+      return json({ opportunities: rows.map(o => ({ ...opportunityView(o), next: byOpportunity.get(o.id) || null })) })
+    }
+    if (id && !action && method === 'GET') return opportunityDetail(w, id)
+    if (id && !action && method === 'PATCH') return updateOpportunity(w, id, b)
+    if (id && action === 'stage' && method === 'POST') return changeStage(w, id, b)
+    if (id && action === 'reopen' && method === 'POST') return reopen(w, id)
+    if (id && action === 'book' && method === 'POST') return book(w, id, b)
+    if (id && action === 'delete' && method === 'POST') {
+      const o = await own(query, 'opportunities', id, w.id, 'Job')
+      await transaction(async q => {
+        await q('DELETE FROM followups WHERE opportunity=? AND owner=?', [o.id, w.id])
+        await q('DELETE FROM activities WHERE opportunity=? AND owner=?', [o.id, w.id])
+        await q('DELETE FROM opportunities WHERE id=? AND owner=?', [o.id, w.id])
+      })
+      return json({ ok: true })
+    }
+  }
+
+  if (resource === 'clients') {
+    if (!id && method === 'GET') return listClients(w, url.searchParams.get('q') || '')
+    if (!id && method === 'POST') {
+      const c = await createClient(query, w, b)
+      return json({ id: c }, 201)
+    }
+    if (id && !action && method === 'GET') return clientDetail(w, id)
+    if (id && !action && method === 'PATCH') {
+      const c = await own(query, 'clients', id, w.id, 'Client')
+      const kind = b.kind === 'individual' ? 'individual' : 'company'
+      await query('UPDATE clients SET kind=?,name=?,email=?,phone=?,notes=?,updated=? WHERE id=? AND owner=?',
+        [kind, required(b.name, 160, 'client name'), email(b.email), text(b.phone, 40, 'phone'), text(b.notes, 4000, 'notes'), Date.now(), c.id, w.id])
+      return json({ ok: true })
+    }
+    if (id && action === 'delete' && method === 'POST') {
+      // Removes the client with its contacts, jobs, history and follow-ups. Projects stay, unlinked.
+      const c = await own(query, 'clients', id, w.id, 'Client')
+      await transaction(async q => {
+        await q('DELETE FROM followups WHERE client=? AND owner=?', [c.id, w.id])
+        await q('DELETE FROM activities WHERE client=? AND owner=?', [c.id, w.id])
+        await q('DELETE FROM opportunities WHERE client=? AND owner=?', [c.id, w.id])
+        await q('DELETE FROM contacts WHERE client=? AND owner=?', [c.id, w.id])
+        await q('UPDATE projects SET client_id=NULL WHERE client_id=? AND owner=?', [c.id, w.id])
+        await q('DELETE FROM clients WHERE id=? AND owner=?', [c.id, w.id])
+      })
+      return json({ ok: true })
+    }
+    if (id && action === 'contacts' && method === 'POST') {
+      const c = await own(query, 'clients', id, w.id, 'Client')
+      const contact = await transaction(q => createContact(q, w, c.id, b))
+      return json({ id: contact }, 201)
+    }
+  }
+
+  if (resource === 'contacts') {
+    // Lookup by email so the inquiry form can offer an existing contact instead of a duplicate.
+    if (!id && method === 'GET') {
+      const e = email(url.searchParams.get('email') || '')
+      if (!e) return json({ contact: null })
+      const [k] = await query('SELECT k.*,c.name AS client_name FROM contacts k JOIN clients c ON c.id=k.client WHERE k.owner=? AND k.email=?', [w.id, e])
+      return json({ contact: k ? { ...contactView(k), clientName: k.client_name } : null })
+    }
+    if (id && action === 'delete' && method === 'POST') {
+      const k = await own(query, 'contacts', id, w.id, 'Contact')
+      await transaction(async q => {
+        await q('UPDATE opportunities SET contact=NULL WHERE contact=? AND owner=?', [k.id, w.id])
+        await q('DELETE FROM contacts WHERE id=? AND owner=?', [k.id, w.id])
+      })
+      return json({ ok: true })
+    }
+    if (id && method === 'PATCH') {
+      const k = await own(query, 'contacts', id, w.id, 'Contact')
+      try {
+        await query('UPDATE contacts SET name=?,email=?,phone=?,role=? WHERE id=? AND owner=?', [required(b.name, 160, 'contact name'), email(b.email), text(b.phone, 40, 'phone'), text(b.role, 120, 'role'), k.id, w.id])
+      } catch (e) { if (isUnique(e)) fail(409, 'Another contact in this workspace already uses that email.'); throw e }
+      return json({ ok: true })
+    }
+  }
+
+  if (resource === 'activities' && !id && method === 'POST') {
+    const kind = String(b.kind)
+    if (!activityKinds.includes(kind)) fail(400, 'Choose call, email, meeting or note.')
+    const note = kind === 'note' ? required(b.body, 4000, 'note') : text(b.body, 4000, 'details')
+    const { client, opportunity } = await target(query, w, b)
+    await transaction(async q => { await log(q, w, client, opportunity, kind, note); await touch(q, client) })
+    return json({ ok: true }, 201)
+  }
+
+  if (resource === 'followups') {
+    if (!id && method === 'POST') {
+      const { client, opportunity } = await target(query, w, b)
+      const fid = randomUUID(), now = Date.now()
+      await query('INSERT INTO followups(id,owner,client,opportunity,action,due,created,updated) VALUES(?,?,?,?,?,?,?,?)',
+        [fid, w.id, client, opportunity, required(b.action, 160, 'next action'), day(b.due, 'due date', false), now, now])
+      return json({ id: fid }, 201)
+    }
+    if (id && action === 'delete' && method === 'POST') {
+      const f = await own(query, 'followups', id, w.id, 'Follow-up')
+      await query('DELETE FROM followups WHERE id=? AND owner=?', [f.id, w.id])
+      return json({ ok: true })
+    }
+    if (id && action === 'done' && method === 'POST') {
+      const f = await own(query, 'followups', id, w.id, 'Follow-up')
+      await transaction(async q => {
+        const done = await q('UPDATE followups SET done_at=?,updated=? WHERE id=? AND owner=? AND done_at IS NULL RETURNING id', [Date.now(), Date.now(), f.id, w.id])
+        if (done.length) await log(q, w, f.client, f.opportunity || null, 'followup', 'Completed: ' + f.action)
+      })
+      return json({ ok: true })
+    }
+    if (id && action === 'reschedule' && method === 'POST') {
+      const f = await own(query, 'followups', id, w.id, 'Follow-up')
+      if (f.done_at) fail(409, 'This follow-up is already complete.')
+      await query('UPDATE followups SET due=?,action=?,updated=? WHERE id=? AND owner=?', [day(b.due, 'due date', false), b.action === undefined ? f.action : required(b.action, 160, 'next action'), Date.now(), f.id, w.id])
+      return json({ ok: true })
+    }
+  }
+
+  if (resource === 'link-suggestions' && method === 'GET') return linkSuggestions(w)
+  if (resource === 'projects' && id && method === 'POST' && (action === 'link' || action === 'unlink')) {
+    const p = await own(query, 'projects', id, w.id, 'Project')
+    if (action === 'unlink') {
+      await query('UPDATE projects SET client_id=NULL WHERE id=? AND owner=?', [p.id, w.id])
+      return json({ ok: true })
+    }
+    const client = await transaction(async q => {
+      const c = b.create ? await createClient(q, w, { name: p.client, kind: 'company' }) : (await own(q, 'clients', b.client, w.id, 'Client')).id
+      await q('UPDATE projects SET client_id=? WHERE id=? AND owner=?', [c, p.id, w.id])
+      await log(q, w, c, null, 'project', 'Linked project “' + p.title + '”')
+      await touch(q, c)
+      return c
+    })
+    return json({ client })
+  }
+
+  fail(404, 'Page unavailable.')
+}
+
+// Resolve the client/opportunity an activity or follow-up belongs to, both scoped to this workspace.
+async function target(q: Q, w: Row, b: Row) {
+  if (b.opportunity) {
+    const o = await own(q, 'opportunities', b.opportunity, w.id, 'Job')
+    if (b.client && b.client !== o.client) fail(400, 'That job belongs to a different client.')
+    return { client: o.client as string, opportunity: o.id as string }
+  }
+  const c = await own(q, 'clients', b.client, w.id, 'Client')
+  return { client: c.id as string, opportunity: null }
+}
+
+async function createClient(q: Q, w: Row, b: Row) {
+  const id = randomUUID(), now = Date.now()
+  await q('INSERT INTO clients(id,owner,kind,name,email,phone,notes,created,updated) VALUES(?,?,?,?,?,?,?,?,?)',
+    [id, w.id, b.kind === 'individual' ? 'individual' : 'company', required(b.name, 160, 'client name'), email(b.email), text(b.phone, 40, 'phone'), text(b.notes, 4000, 'notes'), now, now])
+  return id
+}
+async function createContact(q: Q, w: Row, client: string, b: Row) {
+  const id = randomUUID(), e = email(b.email)
+  if (e) {
+    const [existing] = await q('SELECT k.id,k.name,c.name AS client_name FROM contacts k JOIN clients c ON c.id=k.client WHERE k.owner=? AND k.email=?', [w.id, e])
+    if (existing) fail(409, e + ' already belongs to ' + existing.name + ' at ' + existing.client_name + '. Select that contact instead.')
+  }
+  try {
+    await q('INSERT INTO contacts(id,owner,client,name,email,phone,role,created) VALUES(?,?,?,?,?,?,?,?)', [id, w.id, client, required(b.name, 160, 'contact name'), e, text(b.phone, 40, 'phone'), text(b.role, 120, 'role'), Date.now()])
+  } catch (err) { if (isUnique(err)) fail(409, 'Another contact in this workspace already uses that email.'); throw err }
+  return id
+}
+
+// One form creates (or reuses) the client and contact, then the job and its first follow-up.
+async function createInquiry(w: Row, b: Row) {
+  const title = required(b.title, 160, 'job title')
+  const fields = { service: text(b.service, 80, 'service type'), source: text(b.source, 80, 'lead source'), notes: text(b.notes, 4000, 'notes'), value: cents(b.value), currency: currency(b.currency), shootDate: day(b.shootDate, 'shoot date') }
+  const followup = b.followup && (b.followup.due || b.followup.action) ? { action: required(b.followup.action || 'Reply to inquiry', 160, 'next action'), due: day(b.followup.due, 'follow-up date', false) } : null
+  const contactInput = b.contact && (b.contact.id || b.contact.name || b.contact.email) ? b.contact : null
+  if (contactInput && !contactInput.id && !String(contactInput.name || '').trim()) fail(400, 'Add the contact’s name, or leave the contact fields empty.')
+  const result = await transaction(async q => {
+    let client: string
+    if (b.client?.id) client = (await own(q, 'clients', b.client.id, w.id, 'Client')).id
+    else client = await createClient(q, w, { name: b.client?.name, kind: b.client?.kind })
+    let contact: string | null = null
+    if (contactInput?.id) {
+      const k = await own(q, 'contacts', contactInput.id, w.id, 'Contact')
+      if (k.client !== client) fail(400, 'That contact belongs to a different client.')
+      contact = k.id
+    } else if (contactInput) contact = await createContact(q, w, client, contactInput)
+    const from = contact ? (await q('SELECT name FROM contacts WHERE id=?', [contact]))[0]?.name : ''
+    const id = randomUUID(), now = Date.now()
+    await q('INSERT INTO opportunities(id,owner,client,contact,title,service,source,notes,value_cents,currency,shoot_date,stage,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, w.id, client, contact, title, fields.service, fields.source, fields.notes, fields.value, fields.currency, fields.shootDate, 'new', now, now])
+    if (followup) await q('INSERT INTO followups(id,owner,client,opportunity,action,due,created,updated) VALUES(?,?,?,?,?,?,?,?)', [randomUUID(), w.id, client, id, followup.action, followup.due, now, now])
+    await log(q, w, client, id, 'created', [from ? 'From ' + from : '', fields.service, fields.source ? 'via ' + fields.source : ''].filter(Boolean).join(' · '))
+    await touch(q, client)
+    return { opportunity: id, client }
+  })
+  return json(result, 201)
+}
+
+async function opportunityDetail(w: Row, id: string) {
+  const [o] = await query(opportunitySelect + ' WHERE o.id=? AND o.owner=?', [id, w.id])
+  if (!o) fail(404, 'Job unavailable.')
+  const [client] = await query('SELECT * FROM clients WHERE id=? AND owner=?', [o.client, w.id])
+  const contacts = await query('SELECT * FROM contacts WHERE client=? AND owner=? ORDER BY created', [o.client, w.id])
+  const followups = await query(followupSelect + ' WHERE f.opportunity=? AND f.owner=? ORDER BY f.done_at IS NOT NULL, f.due, f.created', [o.id, w.id])
+  const activities = await query(activitySelect + ' WHERE a.opportunity=? AND a.owner=? ORDER BY a.created DESC LIMIT 200', [o.id, w.id])
+  const [project] = o.project ? await query('SELECT * FROM projects WHERE id=? AND owner=?', [o.project, w.id]) : []
+  return json({
+    opportunity: opportunityView(o), client: clientView(client), contacts: contacts.map(contactView),
+    followups: followups.map(followupView), activities: activities.map(activityView), project: project ? projectLinkView(project) : null
+  })
+}
+
+async function updateOpportunity(w: Row, id: string, b: Row) {
+  const o = await own(query, 'opportunities', id, w.id, 'Job')
+  let contact: string | null = o.contact || null
+  if (b.contact !== undefined) {
+    if (!b.contact) contact = null
+    else {
+      const k = await own(query, 'contacts', b.contact, w.id, 'Contact')
+      if (k.client !== o.client) fail(400, 'That contact belongs to a different client.')
+      contact = k.id
+    }
+  }
+  await query('UPDATE opportunities SET title=?,service=?,source=?,notes=?,value_cents=?,currency=?,shoot_date=?,contact=?,updated=? WHERE id=? AND owner=?',
+    [required(b.title, 160, 'job title'), text(b.service, 80, 'service type'), text(b.source, 80, 'lead source'), text(b.notes, 4000, 'notes'), cents(b.value), currency(b.currency), day(b.shootDate, 'shoot date'), contact, Date.now(), o.id, w.id])
+  return json({ ok: true })
+}
+
+async function changeStage(w: Row, id: string, b: Row) {
+  const stage = String(b.stage)
+  if (!(stages as readonly string[]).includes(stage)) fail(400, 'Choose a pipeline stage.')
+  const reason = text(b.reason, 400, 'reason')
+  await transaction(async q => {
+    const [o] = await q('UPDATE opportunities SET updated=updated WHERE id=? AND owner=? RETURNING *', [id, w.id])
+    if (!o) fail(404, 'Job unavailable.')
+    if (o.stage === stage) return
+    if (stage === 'booked' && !o.project) fail(400, 'Use “Book & create project” to book this job.')
+    if (stage === 'lost') await q('UPDATE opportunities SET stage=?,reopen_stage=?,lost_reason=?,updated=? WHERE id=?', [stage, o.stage, reason, Date.now(), o.id])
+    else await q('UPDATE opportunities SET stage=?,lost_reason=?,updated=? WHERE id=?', [stage, '', Date.now(), o.id])
+    await log(q, w, o.client, o.id, 'stage', stageNames[o.stage] + ' → ' + stageNames[stage] + (stage === 'lost' && reason ? ' · ' + reason : ''))
+    await touch(q, o.client)
+  })
+  return json({ ok: true })
+}
+
+async function reopen(w: Row, id: string) {
+  await transaction(async q => {
+    const [o] = await q('UPDATE opportunities SET updated=updated WHERE id=? AND owner=? RETURNING *', [id, w.id])
+    if (!o) fail(404, 'Job unavailable.')
+    if (o.stage !== 'lost') return
+    let next = o.reopen_stage || 'conversation'
+    if (next === 'booked' && !o.project) next = 'proposal'
+    if (next === 'lost') next = 'conversation'
+    await q('UPDATE opportunities SET stage=?,lost_reason=?,reopen_stage=?,updated=? WHERE id=?', [next, '', '', Date.now(), o.id])
+    await log(q, w, o.client, o.id, 'stage', 'Reopened → ' + stageNames[next])
+    await touch(q, o.client)
+  })
+  return json({ ok: true })
+}
+
+// Book & create project. The job row is locked for the whole transaction, so a retry or
+// double-click waits, sees the linked project and returns it instead of creating a second one.
+// If project validation or insertion fails, the transaction rolls back and the stage is unchanged.
+// Booking answers the inquiry: pre-booking follow-ups for this job are marked done.
+async function closeInquiryFollowups(q: Q, w: Row, opportunity: string) {
+  const now = Date.now()
+  await q("UPDATE followups SET done_at=?,updated=? WHERE opportunity=? AND owner=? AND done_at IS NULL AND action IN ('Reply to inquiry','Send estimate','Send proposal')", [now, now, opportunity, w.id])
+}
+async function book(w: Row, id: string, b: Row) {
+  const result = await transaction(async q => {
+    const [o] = await q('UPDATE opportunities SET updated=updated WHERE id=? AND owner=? RETURNING *', [id, w.id])
+    if (!o) fail(404, 'Job unavailable.')
+    if (o.project) return { project: o.project as string, created: false }
+    if (o.stage === 'lost') fail(409, 'Reopen this job before booking it.')
+    if (b.existing) {
+      // Book into a project the creator already started instead of creating a duplicate.
+      const p = await own(q, 'projects', b.existing, w.id, 'Project')
+      if ((await q('SELECT id FROM opportunities WHERE project=?', [p.id])).length) fail(409, 'That project is already linked to another job.')
+      const now = Date.now()
+      await q('UPDATE projects SET client_id=? WHERE id=?', [o.client, p.id])
+      await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [p.id, 'booked', now, '', now, o.id])
+      await log(q, w, o.client, o.id, 'booking', 'Booked from ' + stageNames[o.stage] + ' · linked to project “' + p.title + '”')
+      await closeInquiryFollowups(q, w, o.id)
+      await touch(q, o.client)
+      return { project: p.id as string, created: false }
+    }
+    const fields = projectFields(b), project = randomUUID(), now = Date.now()
+    await q('INSERT INTO projects(id,owner,title,client,date,cover,folders,draft,updated,client_id,downloads) VALUES(?,?,?,?,?,?,?,?,?,?,0)',
+      [project, w.id, ...fields, JSON.stringify(defaultFolders), JSON.stringify(emptyDraft()), now, o.client])
+    await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [project, 'booked', now, '', now, o.id])
+    await log(q, w, o.client, o.id, 'booking', 'Booked from ' + stageNames[o.stage] + ' · project “' + fields[0] + '” created')
+    await closeInquiryFollowups(q, w, o.id)
+    await touch(q, o.client)
+    return { project, created: true }
+  })
+  return json(result, result.created ? 201 : 200)
+}
+
+async function overview(w: Row, url: URL) {
+  const from = Number(url.searchParams.get('from') || 0), to = Number(url.searchParams.get('to') || 8.64e15)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) fail(400, 'Choose a valid period.')
+  const followups = await query(followupSelect + ' WHERE f.owner=? AND f.done_at IS NULL ORDER BY f.due,f.created', [w.id])
+  const open = await query("SELECT currency,SUM(value_cents) AS total,COUNT(*) AS n FROM opportunities WHERE owner=? AND stage IN ('new','conversation','proposal') GROUP BY currency ORDER BY currency", [w.id])
+  const booked = await query("SELECT currency,SUM(value_cents) AS total,COUNT(*) AS n FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=? AND booked_at<? GROUP BY currency ORDER BY currency", [w.id, from, to])
+  const close = await query(opportunitySelect + " WHERE o.owner=? AND o.stage='proposal' ORDER BY o.updated DESC LIMIT 12", [w.id])
+  const [counts] = await query('SELECT (SELECT COUNT(*) FROM clients WHERE owner=?) AS clients,(SELECT COUNT(*) FROM opportunities WHERE owner=?) AS opportunities,(SELECT COUNT(*) FROM projects WHERE owner=? AND client_id IS NULL) AS unlinked', [w.id, w.id, w.id])
+  return json({
+    followups: followups.map(followupView), open: totals(open), booked: totals(booked),
+    closeToBooking: close.map(opportunityView),
+    counts: { clients: Number(counts.clients), opportunities: Number(counts.opportunities), unlinkedProjects: Number(counts.unlinked) }
+  })
+}
+
+async function listClients(w: Row, search: string) {
+  const term = search.trim().slice(0, 120)
+  const rows = term
+    ? await query("SELECT DISTINCT c.* FROM clients c LEFT JOIN contacts k ON k.client=c.id WHERE c.owner=? AND (LOWER(c.name) LIKE ? ESCAPE '\\' OR LOWER(c.email) LIKE ? ESCAPE '\\' OR LOWER(k.name) LIKE ? ESCAPE '\\' OR LOWER(k.email) LIKE ? ESCAPE '\\') ORDER BY c.updated DESC LIMIT 200", [w.id, like(term), like(term), like(term), like(term)])
+    : await query('SELECT * FROM clients WHERE owner=? ORDER BY updated DESC LIMIT 500', [w.id])
+  const ids = rows.map(r => r.id)
+  const contacts = ids.length ? await query('SELECT * FROM contacts WHERE owner=? ORDER BY created', [w.id]) : []
+  const opps = ids.length ? await query("SELECT client,COUNT(CASE WHEN stage IN ('new','conversation','proposal') THEN 1 END) AS open,COUNT(*) AS n FROM opportunities WHERE owner=? GROUP BY client", [w.id]) : []
+  const projects = ids.length ? await query('SELECT client_id,COUNT(*) AS n FROM projects WHERE owner=? AND client_id IS NOT NULL GROUP BY client_id', [w.id]) : []
+  const { byClient } = await nextFollowups(w.id)
+  const oppMap = new Map(opps.map(o => [o.client, o])), projMap = new Map(projects.map(p => [p.client_id, Number(p.n)]))
+  return json({
+    clients: rows.map(c => ({
+      ...clientView(c), contacts: contacts.filter(k => k.client === c.id).map(contactView),
+      openJobs: Number(oppMap.get(c.id)?.open || 0), jobs: Number(oppMap.get(c.id)?.n || 0), projects: projMap.get(c.id) || 0, next: byClient.get(c.id) || null
+    }))
+  })
+}
+
+async function clientDetail(w: Row, id: string) {
+  const c = await own(query, 'clients', id, w.id, 'Client')
+  const contacts = await query('SELECT * FROM contacts WHERE client=? AND owner=? ORDER BY created', [c.id, w.id])
+  const opportunities = await query(opportunitySelect + ' WHERE o.client=? AND o.owner=? ORDER BY o.created DESC', [c.id, w.id])
+  const projects = await query('SELECT * FROM projects WHERE client_id=? AND owner=? ORDER BY updated DESC', [c.id, w.id])
+  const followups = await query(followupSelect + ' WHERE f.client=? AND f.owner=? ORDER BY f.done_at IS NOT NULL, f.due, f.created', [c.id, w.id])
+  const activities = await query(activitySelect + ' WHERE a.client=? AND a.owner=? ORDER BY a.created DESC LIMIT 300', [c.id, w.id])
+  const unlinked = await query('SELECT id,title,client FROM projects WHERE owner=? AND client_id IS NULL ORDER BY updated DESC LIMIT 200', [w.id])
+  return json({
+    client: clientView(c), contacts: contacts.map(contactView), opportunities: opportunities.map(opportunityView),
+    projects: projects.map(projectLinkView), followups: followups.map(followupView), activities: activities.map(activityView),
+    unlinkedProjects: unlinked.map(p => ({ id: p.id, title: p.title, clientText: p.client }))
+  })
+}
+
+// Older projects only store a client name as text. Suggest exact (case-insensitive) name matches;
+// the creator confirms every link, and chooses when more than one client shares the name.
+async function linkSuggestions(w: Row) {
+  const projects = await query('SELECT id,title,client,date FROM projects WHERE owner=? AND client_id IS NULL ORDER BY updated DESC LIMIT 300', [w.id])
+  const clients = await query('SELECT id,name,kind FROM clients WHERE owner=? ORDER BY name', [w.id])
+  const norm = (s: string) => String(s || '').trim().toLowerCase()
+  return json({
+    projects: projects.map(p => ({ id: p.id, title: p.title, clientText: p.client, date: p.date, matches: clients.filter(c => norm(c.name) === norm(p.client)).map(c => ({ id: c.id, name: c.name })) })),
+    clients: clients.map(c => ({ id: c.id, name: c.name }))
+  })
+}

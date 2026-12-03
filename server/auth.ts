@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { cloud, dataDir, query, transaction, required } from './db.ts'
 import { digest, fail, json, opaque, str } from './util.ts'
 const scrypt=promisify(derive)
-const defaultAccent='#3158e8'
+// New workspaces start their galleries in Rosette rose until the creator picks their own colour.
+const defaultAccent='#c8324a'
 const ttl=7*86400000
 const origin=()=>new URL(process.env.APP_ORIGIN||'http://localhost:3000').origin
 function cookie(id:string,age:number) {
@@ -84,7 +85,7 @@ export async function auth(req:Request,action:string,b:Record<string,any>){
         const token=opaque()
         await query('INSERT INTO resets(id,owner,expires) VALUES(?,?,?)',[digest(token),u.id,Date.now()+1800000])
         const dir=join(dataDir,'mail');await mkdir(dir,{recursive:true,mode:0o700})
-        await writeFile(join(dir,randomUUID()+'.txt'),'To: '+email+'\nReset your Folio password\n'+origin()+'/?reset='+token,{mode:0o600})
+        await writeFile(join(dir,randomUUID()+'.txt'),'To: '+email+'\nReset your Rosette password\n'+origin()+'/?reset='+token,{mode:0o600})
       }
     }
     return json({message:'If that email has an account, a reset link is on its way.'})

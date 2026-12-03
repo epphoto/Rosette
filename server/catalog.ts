@@ -13,12 +13,15 @@ export async function owned(id:string,owner:string){
   return p
 }
 export const assetView=(a:Row)=>({id:a.id,name:a.filename,bytes:Number(a.bytes),mime:a.mime,folder:a.folder,state:a.state,width:a.width,height:a.height,duration:a.duration,poster:!!a.poster,preview:!!a.preview})
-export const projectView=(p:Row)=>({id:p.id,title:p.title,client:p.client,date:p.date,cover:p.cover,published:!!p.live,updated:Number(p.updated),count:Number(p.count||0)})
+export const projectView=(p:Row)=>({id:p.id,title:p.title,client:p.client,clientId:p.client_id||'',date:p.date,cover:p.cover,posterId:p.poster_id||'',published:!!p.live,pending:!!p.live&&!!p.draft&&p.live!==p.draft,items:p.draft?(JSON.parse(p.draft).sections as {items:string[]}[]).reduce((n,s)=>n+s.items.length,0):0,token:p.token||'',downloads:!!p.downloads,updated:Number(p.updated),count:Number(p.count||0)})
 export async function projectDetail(p:Row){
   const files=await query('SELECT * FROM assets WHERE project=? ORDER BY created,id',[p.id])
-  return {...projectView(p),files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),token:p.token||'',downloads:!!p.downloads,revision:p.revision}
+  // The linked CRM job and the best email for the client, so the studio can link back and prefill messages.
+  const [job]=await query('SELECT id,title,stage FROM opportunities WHERE project=?',[p.id])
+  const [contact]=p.client_id?await query("SELECT COALESCE((SELECT k.email FROM contacts k WHERE k.client=c.id AND k.email<>'' ORDER BY k.created LIMIT 1),c.email) AS email FROM clients c WHERE c.id=?",[p.client_id]):[]
+  return {...projectView(p),files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:contact?.email||''}
 }
-function fields(b:Row){
+export function projectFields(b:Row){
   const date=str(b.date||'',10,'date',true)
   if(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))fail(400,'Choose a valid date.')
   return [str(b.title,160,'project title'),str(b.client,160,'client name'),date,raster(b.cover)]
@@ -26,22 +29,53 @@ function fields(b:Row){
 export async function projects(req:Request,b:Row,id?:string){
   const w=await user(req)
   if(!id&&req.method==='GET'){
-    const ps=await query('SELECT p.id,p.title,p.client,p.date,p.cover,p.live,p.updated,COUNT(a.id) AS count FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id ORDER BY p.updated DESC',['uploading',w.id])
+    // A project with no uploaded cover falls back to a poster frame from its own footage (videos first).
+    const ps=await query("SELECT p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,COUNT(a.id) AS count,(SELECT f.id FROM assets f WHERE f.project=p.id AND f.state='ready' AND f.poster<>'' ORDER BY CASE WHEN f.mime LIKE 'video/%' THEN 0 ELSE 1 END,f.created LIMIT 1) AS poster_id FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated ORDER BY p.updated DESC",['uploading',w.id])
     const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
     return json({workspace:w,projects:ps.map(projectView),used:Number(stats.used),pending:Number(stats.pending)})
   }
   if(!id&&req.method==='POST'){
     const id=randomUUID()
-    await query('INSERT INTO projects(id,owner,title,client,date,cover,folders,draft,updated) VALUES(?,?,?,?,?,?,?,?,?)',[id,w.id,...fields(b),JSON.stringify(defaultFolders),JSON.stringify(emptyDraft()),Date.now()])
+    // Private by default: original downloads start off and the creator turns them on per gallery.
+    await query('INSERT INTO projects(id,owner,title,client,date,cover,folders,draft,updated,downloads,client_id) VALUES(?,?,?,?,?,?,?,?,?,0,?)',[id,w.id,...projectFields(b),JSON.stringify(defaultFolders),JSON.stringify(emptyDraft()),Date.now(),await clientRef(b.clientId,w.id)])
     return json({id},201)
   }
   const p=await owned(id||'',w.id)
   if(req.method==='PATCH'){
-    await query('UPDATE projects SET title=?,client=?,date=?,cover=?,updated=? WHERE id=? AND owner=?',[...fields(b),Date.now(),p.id,w.id])
+    await query('UPDATE projects SET title=?,client=?,date=?,cover=?,updated=? WHERE id=? AND owner=?',[...projectFields(b),Date.now(),p.id,w.id])
+    if('clientId' in b)await query('UPDATE projects SET client_id=? WHERE id=? AND owner=?',[await clientRef(b.clientId,w.id),p.id,w.id])
     return json({ok:true})
   }
   if(req.method==='GET')return json(await projectDetail(p))
+  if(req.method==='DELETE'){
+    // Permanent: removes the project, its files and stored media, and unlinks any CRM job.
+    const files=await transaction(async q=>{
+      const rows=await q('SELECT * FROM assets WHERE project=?',[p.id])
+      // A booked job whose project is deleted goes back to Proposal sent, so it can be rebooked.
+      await q("UPDATE opportunities SET project=NULL,stage=CASE WHEN stage='booked' THEN 'proposal' ELSE stage END,booked_at=NULL,updated=? WHERE project=? AND owner=?",[Date.now(),p.id,w.id])
+      await q('DELETE FROM assets WHERE project=?',[p.id])
+      await q('DELETE FROM projects WHERE id=? AND owner=?',[p.id,w.id])
+      return rows
+    })
+    await purge(files)
+    return json({ok:true})
+  }
   fail(405,'Method unavailable.')
+}
+// A client id from the browser is only accepted when it belongs to this workspace.
+async function clientRef(id:unknown,owner:string){
+  if(typeof id!=='string'||!id)return null
+  const [c]=await query('SELECT id FROM clients WHERE id=? AND owner=?',[id,owner])
+  return c?c.id as string:null
+}
+async function purge(files:Row[]){
+  await storage.removeObjects(files.flatMap(a=>[a.object_key,a.preview,a.poster])).catch(()=>{})
+  for(const a of files)if(a.state==='uploading')await storage.cleanup(a,true).catch(()=>{})
+}
+// Drops a removed file from the saved draft so the builder never points at missing media.
+function withoutFile(draftJson:string,id:string){
+  const d:Draft=JSON.parse(draftJson)
+  return JSON.stringify({...d,featured:d.featured===id?'':d.featured,sections:d.sections.map(s=>({...s,items:s.items.filter(x=>x!==id)}))})
 }
 export async function ownerFile(id:string,owner:string){
   const [a]=await query('SELECT a.* FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.owner=?',[id,owner])
@@ -114,6 +148,19 @@ export async function fileAction(a:Row,action:string,b:Row){
     if(conflict.length)fail(409,'This folder already contains the same upload.')
     await query('UPDATE assets SET folder=? WHERE id=?',[folder,a.id]);return json({ok:true})
   }
+  if(action==='rename'){
+    const name=str(b.name,255,'file name')
+    await query('UPDATE assets SET filename=? WHERE id=?',[name,a.id]);return json({ok:true})
+  }
+  if(action==='delete'){
+    await transaction(async q=>{
+      const [p]=await q('SELECT draft FROM projects WHERE id=?',[a.project])
+      await q('DELETE FROM assets WHERE id=?',[a.id])
+      await q('UPDATE projects SET draft=?,revision=revision+1,updated=? WHERE id=?',[withoutFile(p.draft,a.id),Date.now(),a.project])
+    })
+    await purge([a])
+    return json({ok:true})
+  }
   fail(404,'Action unavailable.')
 }
 type Section={name:string,items:string[]}
@@ -142,6 +189,12 @@ export async function editorial(p:Row,action:string,b:Row){
     if(folders.length>=75||folders.includes(name))fail(409,'Choose a unique folder name.')
     folders.push(name)
     if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
+  }else if(action==='folder-delete'){
+    const name=str(b.name,80,'folder name'),folders:string[]=JSON.parse(p.folders)
+    if(!folders.includes(name))fail(404,'Folder unavailable.')
+    if(folders.length<=1)fail(409,'A project needs at least one folder.')
+    if((await query('SELECT id FROM assets WHERE project=? AND folder=? LIMIT 1',[p.id,name])).length)fail(409,'Move or delete the files in this folder first.')
+    if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders.filter(f=>f!==name)),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
   }else if(action==='downloads'){
     if(typeof b.enabled!=='boolean')fail(400,'Set a download preference.')
     await query('UPDATE projects SET downloads=? WHERE id=?',[b.enabled?1:0,p.id])

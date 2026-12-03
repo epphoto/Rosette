@@ -1,4 +1,6 @@
--- Run with psql as the Supabase database administrator, from the repository.
+-- Run once with psql as the Supabase database administrator, from the repository.
+-- Creates the private schema and the app's restricted role. Tables come from
+-- db/migrations: run `npm run migrate` afterwards, and again after every new migration.
 \set ON_ERROR_STOP on
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS frameport;
@@ -9,8 +11,6 @@ BEGIN
     CREATE ROLE frameport_app LOGIN;
   END IF;
 END $$;
-SET LOCAL search_path TO frameport;
-\ir schema.sql
 GRANT USAGE ON SCHEMA frameport TO frameport_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA frameport TO frameport_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA frameport GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO frameport_app;

@@ -1,6 +1,6 @@
-# Folio
+# Rosette
 
-Folio gives a videographer a private workspace for project files and a branded gallery for each client. A creator can share one film and a few clips while keeping the rest of the shoot private.
+Rosette gives a videographer a private workspace for project files and a branded gallery for each client. A creator can share one film and a few clips while keeping the rest of the shoot private.
 
 ## Run it locally
 
@@ -12,7 +12,7 @@ npm run local
 
 Open **http://localhost:3000**. This command starts the app and its preview worker together. Local mode uses Node’s built-in SQLite, private disk-backed multipart storage, and the same TypeScript interface and API handlers as the Next.js app. It runs without installing npm dependencies. Data survives restarts in `.frameport/`. If FFmpeg lives outside your PATH, set `FFMPEG_BIN` to its absolute path in `.env.local`.
 
-1. Choose **Create your workspace** on the Folio home page and create an account with a business name. Open **Brand settings** to add a logo and accent color.
+1. Choose **Create your workspace** on the Rosette home page and create an account with a business name. Open **Brand settings** to add a logo and accent color.
 2. Choose **Create your first project**. Enter the client, title, date, and optional cover.
 3. Open **Final Deliverables** and drop your film and social clips. The two files in `public/sample/` ending in `.mp4` are usable test media. Raw footage and edit files can stay in their own folders.
 4. Open **Gallery builder**. Select the items for each section, change their order, choose a featured film, and write a welcome message. **Client-view preview** saves the draft and opens it as the client would see it.
@@ -52,6 +52,8 @@ Use a long-running Node web service and a separate background worker. The produc
    ```
 
 5. In the connection string, change the username to `frameport_app` and use the role password you just set. URL-encode special characters in that password. Set the resulting URI as `DATABASE_URL` on the web service and worker. Use the direct database host on a network that supports the address family shown in Supabase’s connection dialog. If certificate validation requires your project CA, download it from Supabase database SSL settings, mount it, and set `NODE_EXTRA_CA_CERTS` to its path on both services.
+
+6. Create the tables. Set `MIGRATION_DATABASE_URL` to the **administrator** connection string (user `postgres`) in your shell or an untracked `.env.local`, then run `npm run migrate`. Never give this URL to the web or worker services.
 
 The provisioning script grants the runtime role access to the application tables in a separate `frameport` schema. Leave that schema out of Supabase’s exposed Data API schemas. Keep the database administrator connection out of the service environment.
 
@@ -114,6 +116,27 @@ studio.example.com {
 ```
 
 For a managed container host, deploy the same image as one HTTP service on port 3000 and one background process with the command `npm run worker`. Give the worker enough temporary disk for the largest source plus its playback copy. Configure the HTTP service and proxy to stream range requests and long downloads. Keep access logs containing gallery URLs private.
+
+## CRM
+
+Open **CRM** in the workspace sidebar (`/#crm`). It has three views:
+
+- **Overview** puts follow-ups first, grouped into Overdue, Today and Upcoming. It also shows open pipeline value, value booked in the selected period, and jobs with a proposal out. Booked amounts are estimates, not collected payments.
+- **Pipeline** shows every job by stage: New inquiry, In conversation, Proposal sent, Booked and Lost. Each card has a stage menu, so no dragging is needed.
+- **Clients** lists companies and individuals, searchable by name, company or contact email. It also has a panel for linking older projects that only have a typed client name.
+
+**Add inquiry** creates the client, contact, job and first follow-up in one form, and offers existing clients and contacts as you type. **Book & create project** reuses the project form. Booking is idempotent: retries and double-clicks return the same project, and a failed booking leaves the job at its previous stage. Gallery status on client pages is read live from the project, so unpublishing or replacing a link shows immediately.
+
+CRM data is scoped to the workspace on every request and never appears in public gallery responses. `tests/crm.test.ts` covers the inquiry-to-gallery workflow, duplicate booking and workspace isolation. `tests/crm-postgres.test.ts` repeats the concurrency and isolation checks on PostgreSQL when `TEST_DATABASE_URL` points at a provisioned database.
+
+## Changing the database
+
+Schema changes live in `db/migrations/` as numbered files: `0001_initial.sql`, `0002_add_clients.sql`, and so on. Never edit a file that has already run; add a new one.
+
+- **Local mode** applies new files automatically the next time the app starts.
+- **Hosted mode:** run `npm run migrate` with `MIGRATION_DATABASE_URL` set, before deploying code that needs the change.
+
+Write migrations in SQL that both SQLite and PostgreSQL accept, because local mode and hosted mode share the same files. Each file runs once and is recorded in the `schema_migrations` table.
 
 ## Media and sharing behavior
 

@@ -1,7 +1,7 @@
 export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;duration:number;poster:boolean;preview:boolean}
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[]}
-export interface Project {id:string;title:string;client:string;date:string;cover:string;published:boolean;updated:number;count:number}
-export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;token:string;downloads:boolean;revision:number}
+export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;items:number;token:string;downloads:boolean;updated:number;count:number}
+export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
 export interface Studio {workspace:Workspace;projects:Project[];used:number;pending:number}
 export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[]}
@@ -18,20 +18,47 @@ const strokes:Record<string,string>={
   search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',plus:'<path d="M12 5v14M5 12h14"/>',
   upload:'<path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/>',download:'<path d="M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4"/>',
   link:'<path d="m10 14 4-4m-5-1 3-3a5 5 0 0 1 7 7l-3 3m-1-1-3 3a5 5 0 0 1-7-7l3-3"/>',
-  play:'<path d="m8 4 12 8-12 8z"/>',close:'<path d="m5 5 14 14m0-14L5 19"/>',check:'<path d="m4 12 5 5L20 6"/>',
+  play:'<path d="m8 4 12 8-12 8z"/>',left:'<path d="m15 5-7 7 7 7"/>',right:'<path d="m9 5 7 7-7 7"/>',move:'<path d="M5 9 2 12l3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/>',pause:'<path d="M8 5v14M16 5v14"/>',trash:'<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',more:'<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',grip:'<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',external:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',close:'<path d="m5 5 14 14m0-14L5 19"/>',check:'<path d="m4 12 5 5L20 6"/>',
   file:'<path d="M5 3h9l5 5v13H5zM14 3v6h5"/>',exit:'<path d="M9 4H4v16h5m-2-8h14m-5-5 5 5-5 5"/>',
   menu:'<path d="M3 5h18M3 12h18M3 19h18"/>',edit:'<path d="m4 16 11-11 4 4L8 20l-5 1z"/>',
   layers:'<path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
+  phone:'<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/>',
+  mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  note:'<path d="M5 3h10l4 4v14H5zM9 9h6M9 13h6M9 17h4"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  columns:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',
+  flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',
+  arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',
   shield:'<path d="m12 2 8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8 12 3 3 5-6"/>',lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>'
 }
 export const icon=(name:string,n=18)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(strokes[name]||'')+'</svg>'
-export const brand=()=>'<img class="folio-wordmark" src="/folio-wordmark.png" width="416" height="222" alt="Folio">'
+// The Rosette wordmark: typeset name plus the flower mark, drawn in SVG so it stays crisp on cream and on espresso.
+export const ROSETTE_MARK='<svg class="rosette-mark" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"><g fill="var(--rose)"><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(0)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(45)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(90)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(135)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(180)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(225)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(270)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(315)"/></g><g fill="var(--rose)" stroke="var(--mark-line)" stroke-width="3.6"><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(22.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(67.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(112.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(157.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(202.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(247.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(292.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(337.5)"/></g><rect x="-7.5" y="-7.5" width="15" height="15" transform="rotate(45)" fill="var(--cream)" stroke="var(--mark-line)" stroke-width="3.6"/></svg>'
+export const brand=()=>'<span class="folio-wordmark" role="img" aria-label="Rosette"><span aria-hidden="true">rosette</span>'+ROSETTE_MARK+'</span>'
 export function bytes(n:number){if(!n)return '0 B';const i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/1024**i).toLocaleString(undefined,{maximumFractionDigits:i?1:0})+' '+['B','KB','MB','GB','TB'][i]}
 export const dateText=(v:string)=>v?new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):''
 export const timeText=(n:number)=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
 export const mediaPath=(id:string,kind:string,token='')=>'/api/media/'+encodeURIComponent(id)+'/'+kind+(token?'?gallery='+encodeURIComponent(token):'')
-export function notify(s:string){let el=document.getElementById('toast');if(!el){el=document.createElement('div');el.id='toast';el.role='status';document.body.append(el)}el.textContent=s;el.hidden=false;clearTimeout(Number(el.dataset.timer));el.dataset.timer=String(window.setTimeout(()=>{el!.hidden=true},4300))}
+// Toast with an optional single action (e.g. Undo). Actions stay up longer so there is time to use them.
+export function notify(s:string,action?:{label:string,run:()=>void}){let el=document.getElementById('toast');if(!el){el=document.createElement('div');el.id='toast';el.role='status';document.body.append(el)}
+  el.textContent=s;el.hidden=false
+  // One-shot: the action works once, then disappears with the toast.
+  if(action){const b=document.createElement('button');b.type='button';b.textContent=action.label;let used=false;b.onclick=()=>{if(used)return;used=true;b.remove();el!.hidden=true;action.run()};el.append(b)}
+  const ms=action?8000:4300
+  const start=()=>{clearTimeout(Number(el!.dataset.timer));el!.dataset.timer=String(window.setTimeout(()=>{el!.hidden=true;el!.querySelector('button')?.remove()},ms))}
+  // Hovering or focusing the toast holds it open so its action can be reached.
+  const hold=()=>clearTimeout(Number(el!.dataset.timer))
+  if(!el.dataset.wired){el.dataset.wired='1';el.addEventListener('mouseenter',()=>hold());el.addEventListener('focusin',()=>hold());el.addEventListener('mouseleave',()=>(el as any)._start?.());el.addEventListener('focusout',()=>(el as any)._start?.())}
+  ;(el as any)._start=start
+  start()}
+// One copy behaviour everywhere: clipboard first; if that's blocked, show the link selected and ready to copy.
+export async function copyLink(url:string,done='Gallery link copied'){
+  try{await navigator.clipboard.writeText(url);notify(done)}
+  catch{const d=dialog('Copy this link','<label class="live-link">Client link<input readonly value="'+esc(url)+'"></label><p class="dialog-note">Press '+(/Mac/.test(navigator.platform)?'⌘':'Ctrl')+'+C to copy it.</p>');const i=d.querySelector('input')!;i.focus();i.select()}
+}
 export class ApiError extends Error {status:number;constructor(status:number,msg:string){super(msg);this.status=status}}
 export async function api<T=any>(path:string,method='GET',payload?:unknown):Promise<T>{
   const res=await fetch('/api/'+path,{method,cache:'no-store',credentials:'same-origin',headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)})
@@ -41,10 +68,53 @@ export async function api<T=any>(path:string,method='GET',payload?:unknown):Prom
 }
 export const message=(e:unknown)=>e instanceof Error?e.message:'Something went wrong. Please try again.'
 export function errorBox(s:string){return '<div class="error" role="alert">'+esc(s)+'</div>'}
-export const initials=(s:string)=>s.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()
+export const initials=(s:string)=>s.trim().split(/\s+/).map(x=>x.replace(/[^\p{L}\p{N}]/gu,'')).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()
+// Inline field errors: the message sits under the field and is tied to it for screen readers.
+export function fieldError(input:HTMLElement,msg:string){
+  clearFieldError(input)
+  const id='err-'+crypto.randomUUID(),note=document.createElement('small')
+  note.className='field-error';note.id=id;note.textContent=msg
+  const kept=input.getAttribute('aria-describedby')||'';if(kept)input.dataset.describedby=kept
+  input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',(id+' '+kept).trim())
+  ;(input.closest('label,.accent-row')||input).after(note)
+  input.addEventListener('input',()=>clearFieldError(input),{once:true});input.focus()
+}
+export function clearFieldError(input:HTMLElement){
+  const ids=(input.getAttribute('aria-describedby')||'').split(' ').filter(Boolean)
+  ids.filter(x=>x.startsWith('err-')).forEach(x=>document.getElementById(x)?.remove())
+  input.removeAttribute('aria-invalid')
+  const rest=ids.filter(x=>!x.startsWith('err-')).join(' ')||input.dataset.describedby||''
+  if(rest)input.setAttribute('aria-describedby',rest);else input.removeAttribute('aria-describedby')
+}
+function validate(form:HTMLFormElement){
+  let first:HTMLElement|null=null
+  form.querySelectorAll<HTMLInputElement>('input,select,textarea').forEach(el=>{
+    clearFieldError(el)
+    if(el.willValidate&&!el.checkValidity()){
+      const host=el.closest('label')?.cloneNode(true) as HTMLElement|undefined
+      host?.querySelectorAll('input,select,textarea,small,a,button,.field-error').forEach(n=>n.remove())
+      const label=(host?.textContent||'').trim()||'this field'
+      const name=label.replace(/[?:.]+$/,'').toLowerCase()
+      const v=el.validity
+      const msg=v.valueMissing?(el.dataset.error||'Enter '+(el.type==='email'||el.type==='password'?'your ':'')+name+'.'):v.tooShort?'Use at least '+el.minLength+' characters'+(el.type==='password'?' for your password.':'.'):(v.typeMismatch||v.patternMismatch)?(el.dataset.errorFormat||el.dataset.error||(el.type==='email'?'Check the email address, e.g. you@studio.com.':el.validationMessage)):(el.dataset.error||el.validationMessage)
+      fieldError(el,msg);first??=el
+    }
+  })
+  ;(first as HTMLElement|null)?.focus();return !first
+}
+export function confirmDialog(title:string,body:string,yes:string,danger=false){
+  return new Promise<boolean>(resolve=>{
+    const d=dialog(title,'<p class="dialog-note">'+body+'</p><div class="dialog-actions"><button class="secondary" data-no>Cancel</button><button class="'+(danger?'danger-btn':'primary')+'" data-yes>'+esc(yes)+'</button></div>')
+    let answer=false
+    d.querySelector('[data-no]')!.addEventListener('click',()=>d.close())
+    d.querySelector('[data-yes]')!.addEventListener('click',()=>{answer=true;d.close()})
+    d.addEventListener('close',()=>resolve(answer),{once:true})
+  })
+}
 export function busyForm(form:HTMLFormElement,job:()=>Promise<void>){
-  form.addEventListener('submit',async e=>{e.preventDefault();const btn=form.querySelector<HTMLButtonElement>('[type=submit]')!;if(btn.disabled)return;btn.disabled=true;const err=form.querySelector<HTMLElement>('.form-error')!;err.textContent=''
-    try{await job()}catch(e){err.textContent=message(e)}finally{btn.disabled=false}})
+  form.noValidate=true
+  form.addEventListener('submit',async e=>{e.preventDefault();const btn=form.querySelector<HTMLButtonElement>('[type=submit]')!;if(btn.disabled)return;if(!validate(form))return;btn.disabled=true;const label=btn.innerHTML;if(btn.dataset.busy)btn.textContent=btn.dataset.busy;const err=form.querySelector<HTMLElement>('.form-error')!;err.textContent=''
+    try{await job()}catch(e){err.textContent=message(e)}finally{btn.disabled=false;if(btn.isConnected&&btn.dataset.busy)btn.innerHTML=label}})
 }
 export async function smallImage(file?:File|null){
   if(!file)return ''
@@ -63,10 +133,14 @@ export function dialog(title:string,html:string){
   heading.id='dialog-'+crypto.randomUUID()
   d.setAttribute('aria-labelledby',heading.id)
   document.body.append(d)
+  const opener=document.activeElement as HTMLElement|null
   d.addEventListener('close',async()=>{
     const transitions=d.getAnimations()
     await Promise.allSettled(transitions.map(animation=>animation.finished))
     d.remove()
+    // If nothing else took focus (the opener was re-rendered away), land on the page content, never on <body>.
+    const lost=!document.activeElement||document.activeElement===document.body
+    if(lost)(opener?.isConnected?opener:document.querySelector<HTMLElement>('#studio-main h1,#studio-main'))?.focus({preventScroll:true})
   },{once:true})
   d.querySelector('[data-close]')?.addEventListener('click',()=>d.close());d.showModal();return d
 }
