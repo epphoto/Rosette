@@ -9,14 +9,14 @@ const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 
 const dueLabel = (n: number) => n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new Date(plusDays(n) + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 
 export interface SampleStudio { name: string, accent: string, title: string, date: string, cover: string, film: string }
-export const sampleStudio: SampleStudio = { name: 'Westward Studio', accent: '#9a5b13', title: 'Pacific Coast Run', date: plusDays(-12), cover: '/coast.jpg', film: 'Pacific Coast Run.mp4' }
+export const sampleStudio: SampleStudio = { name: 'Westward Studio', accent: '#9a5b13', title: 'Pacific Coast Run', date: plusDays(-12), cover: '/demo/ferrari-barn-wide.jpg', film: 'Pacific Coast Run.mp4' }
 
 type Row = { name: string, meta: string, poster?: string, icon?: string }
 const FOLDERS: [string, Row[]][] = [
   ['Raw Footage', [
     { name: 'A-cam — Highway 1 pull 001.mov', meta: '12:41 · Landscape 3840×2160 · 8.4 GB · Ready', poster: '/sample/film.jpg' },
-    { name: 'B-cam — Bixby Bridge wide.mov', meta: '06:18 · Landscape 3840×2160 · 4.1 GB · Ready', poster: '/coast.jpg' },
-    { name: 'Drone — Coastline 004.mp4', meta: '03:05 · Landscape 3840×2160 · 2.2 GB · Ready', poster: '/sample/photo-cliffs.jpg' },
+    { name: 'Stills — Mercer St 001.jpg', meta: 'Vertical 3840×5760 · 9.2 MB · Ready', poster: '/demo/nyc-street.jpg' },
+    { name: 'Stills — Cockpit 004.jpg', meta: 'Vertical 3840×5760 · 8.1 MB · Ready', poster: '/demo/convertible.jpg' },
     { name: 'Audio — Engine room tone.wav', meta: '04:12 · 46 MB · Ready', icon: 'file' },
   ]],
   ['Project Files', [
@@ -31,8 +31,8 @@ const FOLDERS: [string, Row[]][] = [
   ['Final Deliverables', [
     { name: 'Pacific Coast Run.mp4', meta: '03:42 · Landscape 1920×1080 · 2.1 GB · Ready', poster: '/sample/film.jpg' },
     { name: 'Coastline — Vertical Cut.mp4', meta: '00:45 · Vertical 1080×1920 · 310 MB · Ready', poster: '/sample/vertical.jpg' },
-    { name: 'Big Sur — 001.jpg', meta: 'Vertical 1125×1500 · 4.8 MB · Ready', poster: '/sample/photo-coast.jpg' },
-    { name: 'Big Sur — 014.jpg', meta: 'Landscape 1280×720 · 3.9 MB · Ready', poster: '/sample/photo-road.jpg' },
+    { name: '911 Turbo — 001.jpg', meta: 'Vertical 3840×5760 · 5.5 MB · Ready', poster: '/demo/porsche-garage.jpg' },
+    { name: '911 Turbo — 014.jpg', meta: 'Vertical 3840×5760 · 8.7 MB · Ready', poster: '/demo/porsche-turbo.jpg' },
   ]],
 ]
 const COUNTS: Record<string, number> = { 'Raw Footage': 24, 'Project Files': 2, 'Working Edits': 3, 'Final Deliverables': 4 }
@@ -75,13 +75,13 @@ const queueHtml = (pct: number) => {
   return '<div class="upload-queue"><div class="upload-row"><div class="upload-name"><b>' + esc(UPLOAD.name) + '</b><small data-up-text>' + (done ? 'Complete' : 'Uploading') + ' · ' + loaded + ' GB / ' + UPLOAD.size + ' GB</small><progress max="100" value="' + pct + '"></progress></div>' + (done ? icon('check') : '<button class="plain" tabindex="-1">Pause</button>') + '</div></div>'
 }
 
-const SECTIONS: [string, { id: string, name: string, video?: boolean, vertical?: boolean }[]][] = [
+const SECTIONS: [string, { id: string, name: string, video?: boolean, vertical?: boolean, src?: string }[]][] = [
   ['Highlight Film', [{ id: 'film', name: 'Pacific Coast Run.mp4', video: true }]],
   ['Social Clips', [{ id: 'vertical', name: 'Coastline — Vertical Cut.mp4', video: true, vertical: true }]],
-  ['Photo Set', [{ id: 'photo-coast', name: 'Big Sur — 001.jpg' }, { id: 'photo-road', name: 'Big Sur — 014.jpg' }, { id: 'photo-cliffs', name: 'Big Sur — 027.jpg' }]],
+  ['Photo Set', [{ id: 'porsche-garage', name: '911 Turbo — 001.jpg', src: '/demo/porsche-garage.jpg' }, { id: 'porsche-turbo', name: '911 Turbo — 014.jpg', src: '/demo/porsche-turbo.jpg' }, { id: 'ferrari-barn', name: '458 Italia — 027.jpg', src: '/demo/ferrari-barn.jpg' }]],
 ]
 type BuildState = { featured: boolean, published: boolean }
-const tile = (f: SECTIONS_ITEM, featured: boolean) => '<li class="tile' + (featured ? ' is-featured' : '') + (f.vertical ? ' is-vertical' : '') + '"><div class="tile-art"><img alt="" src="/sample/' + f.id + '.jpg">' + (f.video ? '<span class="tile-kind">' + icon('play', 10) + (f.vertical ? 'Vertical' : 'Video') + '</span>' : '') + (featured ? '<span class="tile-badge">Featured film</span>' : '') + '</div>' +
+const tile = (f: SECTIONS_ITEM, featured: boolean) => '<li class="tile' + (featured ? ' is-featured' : '') + (f.vertical ? ' is-vertical' : '') + '"><div class="tile-art"><img alt="" src="' + (f.src || '/sample/' + f.id + '.jpg') + '">' + (f.video ? '<span class="tile-kind">' + icon('play', 10) + (f.vertical ? 'Vertical' : 'Video') + '</span>' : '') + (featured ? '<span class="tile-badge">Featured film</span>' : '') + '</div>' +
   '<div class="tile-meta"><b>' + esc(f.name) + '</b><span class="tile-tools">' + (f.video ? '<button class="icon" tabindex="-1" data-flag="' + f.id + '" aria-pressed="' + featured + '">' + icon('flag', 14) + '</button>' : '') + '<button class="icon" tabindex="-1">' + icon('left', 14) + '</button><button class="icon" tabindex="-1">' + icon('right', 14) + '</button><button class="icon" tabindex="-1">' + icon('close', 14) + '</button></span></div></li>'
 type SECTIONS_ITEM = typeof SECTIONS[number][1][number]
 const builderHtml = (st: BuildState) => {
@@ -119,11 +119,11 @@ const overviewHtml = () => {
     '<li><span class="due today">' + icon('calendar', 14) + 'Today</span><a class="ov-row-main"><b>Reply to inquiry</b><small>Mara Ellis · Mara & Jon — Elopement film</small></a>' + icon('chevron', 16) + '</li>' +
     '<li><span class="due overdue">' + icon('calendar', 14) + 'Overdue</span><a class="ov-row-main"><b>Confirm shoot location</b><small>Summit Outfitters · Summit Outfitters launch</small></a>' + icon('chevron', 16) + '</li></ul></section>' +
     '<section class="ov-pane"><header class="ov-pane-head"><h2>Galleries in draft</h2><span class="ov-count">2</span><a class="textlink">All galleries</a></header><ul class="ov-rows">' +
-    '<li><a class="ov-thumb"><img alt="" src="/coast.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small></a><a class="secondary small">Build gallery</a></li>' +
-    '<li><a class="ov-thumb"><img alt="" src="/sample/photo-coast.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small></a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
+    '<li><a class="ov-thumb"><img alt="" src="/demo/ferrari-barn.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small></a><a class="secondary small">Build gallery</a></li>' +
+    '<li><a class="ov-thumb"><img alt="" src="/demo/nyc-street.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small></a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
     numbersHtml() +
     '<section class="ov-recent"><div class="section-title"><h2>Recent projects</h2><a class="textlink">View all</a></div><div class="project-grid overview-grid">' +
-    ([['Pacific Coast Run', 'Coastline Tours', '/coast.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/sample/photo-coast.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/sample/film.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
+    ([['Pacific Coast Run', 'Coastline Tours', '/demo/ferrari-barn.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/demo/nyc-street.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/demo/porsche-garage.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
       .map(([t, c, img, live, n, d]) => '<a class="project-card"><div class="project-art"><img src="' + img + '" alt=""><span class="status ' + (live ? 'live' : '') + '">' + (live ? 'Published' : 'Private') + '</span></div><div class="project-meta"><h3>' + esc(t) + '</h3><p>' + esc(c) + '</p><div><span>' + icon('file', 14) + n + ' files</span><span>' + dateText(plusDays(d)) + '</span></div></div></a>').join('') +
     '</div></section></div>'
 }
