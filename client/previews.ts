@@ -11,6 +11,14 @@ const dueLabel = (n: number) => n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new D
 export interface SampleStudio { name: string, accent: string, title: string, date: string, cover: string, film: string }
 export const sampleStudio: SampleStudio = { name: 'Westward Studio', accent: '#9a5b13', title: 'Pacific Coast Run', date: plusDays(-12), cover: '/demo/ferrari-barn-wide.jpg', film: 'Pacific Coast Run.mp4' }
 
+// Photographers of the demo photos, credited wherever their photo shows.
+const PHOTO_BY: Record<string, string> = {
+  '/demo/ferrari-barn.jpg': 'Leo Lin', '/demo/ferrari-barn-wide.jpg': 'Leo Lin',
+  '/demo/nyc-street.jpg': 'Zadid Pathan', '/demo/convertible.jpg': 'Zadid Pathan',
+}
+const creditText = (src = '') => PHOTO_BY[src] ? 'Photo: ' + PHOTO_BY[src] : ''
+const credit = (src = '', extra = '') => creditText(src) ? '<small class="pv-credit' + extra + '">' + esc(creditText(src)) + '</small>' : ''
+
 type Row = { name: string, meta: string, poster?: string, icon?: string }
 const FOLDERS: [string, Row[]][] = [
   ['Raw Footage', [
@@ -61,7 +69,7 @@ const money = (list: Job[]) => '$' + list.reduce((n, j) => n + Number(j.value.re
 const crmHtml = () => '<nav class="tabs">' + [['Follow-ups', 'calendar'], ['Pipeline', 'columns'], ['All clients', 'users']].map(([l, i]) => '<a class="' + (l === 'Pipeline' ? 'active' : '') + '">' + icon(i, 17) + l + '</a>').join('') + '</nav>' +
   '<div class="board">' + STAGES.map(([s, label]) => '<section class="stage-col" data-col="' + s + '">' + colHead(label, BOARD[s]) + (BOARD[s].length ? BOARD[s].map((j, i) => jobCard(j, s, s === 'new' && i === 0)).join('') : '<p class="col-empty">No jobs</p>') + '</section>').join('') + '</div>'
 
-const fileRow = (r: Row, fresh = false) => '<div class="file-row' + (fresh ? ' pv-new' : '') + '"><span class="file-icon">' + (r.poster ? '<img alt="" src="' + r.poster + '">' : icon(r.icon || 'file', 21)) + '</span><div class="file-info"><b>' + esc(r.name) + '</b><small>' + esc(r.meta) + '</small></div><button class="icon" tabindex="-1">' + icon('more', 18) + '</button></div>'
+const fileRow = (r: Row, fresh = false) => '<div class="file-row' + (fresh ? ' pv-new' : '') + '"><span class="file-icon">' + (r.poster ? '<img alt="" src="' + r.poster + '">' : icon(r.icon || 'file', 21)) + '</span><div class="file-info"><b>' + esc(r.name) + '</b><small>' + esc(r.meta) + '</small>' + credit(r.poster) + '</div><button class="icon" tabindex="-1">' + icon('more', 18) + '</button></div>'
 const filesHtml = (folder: string, queue = '') => {
   const rows = FOLDERS.find(f => f[0] === folder)![1]
   return '<div class="file-layout"><aside class="folders"><div class="linehead"><b>Folders</b><button class="icon" tabindex="-1">' + icon('plus', 16) + '</button></div>' +
@@ -82,7 +90,7 @@ const SECTIONS: [string, { id: string, name: string, video?: boolean, vertical?:
 ]
 type BuildState = { featured: boolean, published: boolean }
 const tile = (f: SECTIONS_ITEM, featured: boolean) => '<li class="tile' + (featured ? ' is-featured' : '') + (f.vertical ? ' is-vertical' : '') + '"><div class="tile-art"><img alt="" src="' + (f.src || '/sample/' + f.id + '.jpg') + '">' + (f.video ? '<span class="tile-kind">' + icon('play', 10) + (f.vertical ? 'Vertical' : 'Video') + '</span>' : '') + (featured ? '<span class="tile-badge">Featured film</span>' : '') + '</div>' +
-  '<div class="tile-meta"><b>' + esc(f.name) + '</b><span class="tile-tools">' + (f.video ? '<button class="icon" tabindex="-1" data-flag="' + f.id + '" aria-pressed="' + featured + '">' + icon('flag', 14) + '</button>' : '') + '<button class="icon" tabindex="-1">' + icon('left', 14) + '</button><button class="icon" tabindex="-1">' + icon('right', 14) + '</button><button class="icon" tabindex="-1">' + icon('close', 14) + '</button></span></div></li>'
+  '<div class="tile-meta"><b>' + esc(f.name) + credit(f.src) + '</b><span class="tile-tools">' + (f.video ? '<button class="icon" tabindex="-1" data-flag="' + f.id + '" aria-pressed="' + featured + '">' + icon('flag', 14) + '</button>' : '') + '<button class="icon" tabindex="-1">' + icon('left', 14) + '</button><button class="icon" tabindex="-1">' + icon('right', 14) + '</button><button class="icon" tabindex="-1">' + icon('close', 14) + '</button></span></div></li>'
 type SECTIONS_ITEM = typeof SECTIONS[number][1][number]
 const builderHtml = (st: BuildState) => {
   const status = st.published ? ['live', 'Live · up to date', 'Your client sees exactly this version.'] : ['', 'Private draft', 'Only you can see this gallery until you publish it.']
@@ -96,7 +104,7 @@ const builderHtml = (st: BuildState) => {
 }
 
 const clientHtml = (s: SampleStudio) => '<div class="client-gallery pv-client" style="--accent:' + s.accent + '"><header class="client-header"><span class="client-monogram" data-s-initial>' + esc(initials(s.name)) + '</span><b data-s-name>' + esc(s.name) + '</b><button class="gallery-index-link" type="button" tabindex="-1">Browse files ' + icon('grid', 15) + '</button></header>' +
-  '<main class="gallery-main"><section class="gallery-hero has-cover"><img alt="" src="' + s.cover + '" data-s-cover><div><h1 data-s-title>' + esc(s.title) + '</h1><span data-s-line>' + esc(s.name + ' · ' + dateText(s.date)) + '</span></div></section>' +
+  '<main class="gallery-main"><section class="gallery-hero has-cover"><img alt="" src="' + s.cover + '" data-s-cover><small class="pv-credit pv-credit-hero" data-s-credit' + (creditText(s.cover) ? '' : ' hidden') + '>' + esc(creditText(s.cover)) + '</small><div><h1 data-s-title>' + esc(s.title) + '</h1><span data-s-line>' + esc(s.name + ' · ' + dateText(s.date)) + '</span></div></section>' +
   '<section class="featured"><div class="section-title"><h2>Featured film</h2><a class="secondary pv-dl">' + icon('download', 17) + 'Download original</a></div><div class="feature-frame"><video class="full-media" muted loop playsinline preload="none" poster="/sample/film.jpg" src="/sample/film.mp4"></video></div><p data-s-film>' + esc(s.film) + '</p></section>' +
   '<section><div class="section-title"><h2>Gallery files</h2><span class="subtle">5 items</span></div><div class="client-section"><h3>Social Clips</h3><div class="clip-grid"><article class="clip-card vertical"><span class="clip-thumb"><img src="/sample/vertical.jpg" alt=""><span class="play-dot">' + icon('play', 16) + '</span><span class="duration">0:45</span></span><div class="clip-meta"><div><b>Coastline — Vertical Cut.mp4</b><small>Vertical clip</small></div><a class="download-small pv-dl">' + icon('download', 17) + '</a></div></article></div></div></section></main>' +
   '<footer class="gallery-foot" data-s-foot>Delivered by ' + esc(s.name) + '</footer></div>'
@@ -119,12 +127,12 @@ const overviewHtml = () => {
     '<li><span class="due today">' + icon('calendar', 14) + 'Today</span><a class="ov-row-main"><b>Reply to inquiry</b><small>Mara Ellis · Mara & Jon — Elopement film</small></a>' + icon('chevron', 16) + '</li>' +
     '<li><span class="due overdue">' + icon('calendar', 14) + 'Overdue</span><a class="ov-row-main"><b>Confirm shoot location</b><small>Summit Outfitters · Summit Outfitters launch</small></a>' + icon('chevron', 16) + '</li></ul></section>' +
     '<section class="ov-pane"><header class="ov-pane-head"><h2>Galleries in draft</h2><span class="ov-count">2</span><a class="textlink">All galleries</a></header><ul class="ov-rows">' +
-    '<li><a class="ov-thumb"><img alt="" src="/demo/ferrari-barn.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small></a><a class="secondary small">Build gallery</a></li>' +
-    '<li><a class="ov-thumb"><img alt="" src="/demo/nyc-street.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small></a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
+    '<li><a class="ov-thumb"><img alt="" src="/demo/ferrari-barn.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small>' + credit('/demo/ferrari-barn.jpg') + '</a><a class="secondary small">Build gallery</a></li>' +
+    '<li><a class="ov-thumb"><img alt="" src="/demo/nyc-street.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small>' + credit('/demo/nyc-street.jpg') + '</a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
     numbersHtml() +
     '<section class="ov-recent"><div class="section-title"><h2>Recent projects</h2><a class="textlink">View all</a></div><div class="project-grid overview-grid">' +
     ([['Pacific Coast Run', 'Coastline Tours', '/demo/ferrari-barn.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/demo/nyc-street.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/demo/porsche-garage.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
-      .map(([t, c, img, live, n, d]) => '<a class="project-card"><div class="project-art"><img src="' + img + '" alt=""><span class="status ' + (live ? 'live' : '') + '">' + (live ? 'Published' : 'Private') + '</span></div><div class="project-meta"><h3>' + esc(t) + '</h3><p>' + esc(c) + '</p><div><span>' + icon('file', 14) + n + ' files</span><span>' + dateText(plusDays(d)) + '</span></div></div></a>').join('') +
+      .map(([t, c, img, live, n, d]) => '<a class="project-card"><div class="project-art"><img src="' + img + '" alt=""><span class="status ' + (live ? 'live' : '') + '">' + (live ? 'Published' : 'Private') + '</span></div><div class="project-meta"><h3>' + esc(t) + '</h3><p>' + esc(c) + '</p>' + credit(img) + '<div><span>' + icon('file', 14) + n + ' files</span><span>' + dateText(plusDays(d)) + '</span></div></div></a>').join('') +
     '</div></section></div>'
 }
 
@@ -304,6 +312,8 @@ export function applyStudio(root: HTMLElement, s: SampleStudio) {
     set('[data-s-initial]', initials(s.name)); set('[data-s-name]', s.name); set('[data-s-title]', s.title)
     set('[data-s-line]', s.name + ' · ' + dateText(s.date)); set('[data-s-film]', s.film); set('[data-s-foot]', 'Delivered by ' + s.name)
     g.querySelector<HTMLImageElement>('[data-s-cover]')!.src = s.cover
+    const by = g.querySelector<HTMLElement>('[data-s-credit]')
+    if (by) { by.textContent = creditText(s.cover); by.hidden = !creditText(s.cover) }
   })
 }
 export const STEP_KEYS = ['crm', 'upload', 'folders', 'deliver']
