@@ -70,7 +70,7 @@ export function waitlistView(root: HTMLElement) {
           <p class="wl-caption">One job from first inquiry to delivered gallery. Sample studio and data.</p>
         </section>
       </main>
-      <footer class="wl-foot">${icon('lock', 14)}<span>Private by default</span><span>© ${new Date().getFullYear()} Rosette</span></footer>
+      <footer class="wl-foot"><span>© ${new Date().getFullYear()} Rosette</span></footer>
     </div>`
   document.title = 'Join the waiting list · Rosette'
 
