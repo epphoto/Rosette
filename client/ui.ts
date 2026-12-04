@@ -61,8 +61,12 @@ export async function copyLink(url:string,done='Gallery link copied'){
 }
 export class ApiError extends Error {status:number;constructor(status:number,msg:string){super(msg);this.status=status}}
 export async function api<T=any>(path:string,method='GET',payload?:unknown):Promise<T>{
-  const res=await fetch('/api/'+path,{method,cache:'no-store',credentials:'same-origin',headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)})
-  const data=await res.json()
+  // No connection, or an answer that isn't Rosette's JSON (a proxy's error page): say so in words, never "Failed to fetch".
+  let res:Response
+  try{res=await fetch('/api/'+path,{method,cache:'no-store',credentials:'same-origin',headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)})}
+  catch{throw new ApiError(0,'Couldn’t reach Rosette. Check your connection and try again.')}
+  let data:any
+  try{data=await res.json()}catch{throw new ApiError(res.status,res.ok?'Rosette sent an answer it couldn’t read. Try again.':'Rosette isn’t answering right now. Try again in a minute.')}
   if(!res.ok)throw new ApiError(res.status,data.error||'Request failed.')
   return data
 }

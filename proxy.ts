@@ -1,12 +1,13 @@
 // Pre-launch switch. With WAITLIST_ONLY=1 the deployed site is only the waiting list:
-// every page redirects to /waitlist (keeping ?ref= and utm_ tags) and server/api.ts refuses
+// every page except the privacy notice redirects to /waitlist (keeping ?ref= and utm_ tags) and server/api.ts refuses
 // everything except joining the list. Unset it at launch to open the full app.
 import { NextResponse, type NextRequest } from 'next/server'
 
 const waitlistOnly = () => process.env.WAITLIST_ONLY === '1'
+const open = new Set(['/waitlist', '/privacy'])
 
 export function proxy(req: NextRequest) {
-  if (!waitlistOnly() || req.nextUrl.pathname === '/waitlist') return NextResponse.next()
+  if (!waitlistOnly() || open.has(req.nextUrl.pathname)) return NextResponse.next()
   const to = req.nextUrl.clone()
   to.pathname = '/waitlist'; to.hash = ''
   return NextResponse.redirect(to, 307)

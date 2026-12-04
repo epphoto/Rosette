@@ -20,6 +20,8 @@ function siteOrigin(req:Request){
   const proto=(req.headers.get('x-forwarded-proto')||u.protocol.replace(':','')).split(',')[0].trim()
   return proto+'://'+host
 }
+// The visitor's address as the hosting proxy reports it (Vercel sets both headers), for rate limits only.
+const clientIp=(req:Request)=>(req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')||'').split(',')[0].trim()
 export async function handle(req:Request):Promise<Response>{
   try{
     const url=new URL(req.url),path=url.pathname.replace(/^\/api\//,'').split('/'),[route,id,action]=path
@@ -35,7 +37,7 @@ export async function handle(req:Request):Promise<Response>{
     if(route==='media'&&method==='GET')return await media(req,id,action)
     if(route==='serve'&&method==='GET')return await serve(req,id)
     if(route==='gallery'&&method==='GET')return await gallery(id)
-    if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req))
+    if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req),clientIp(req))
     if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))
     if(route==='projects'&&!action&&['GET','PATCH','POST','DELETE'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)
     const w=await user(req)

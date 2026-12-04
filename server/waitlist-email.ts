@@ -20,7 +20,7 @@ const POINTS: [string, string][] = [
 
 export function waitlistEmail(email: string, role: string, site: string, canReply: boolean): Mail {
   const work = forRole[role] || 'your work'
-  const share = site.replace(/\/$/, '') + '/waitlist'
+  const share = site.replace(/\/$/, '') + '/waitlist?ref=email'
   const subject = 'You’re on the Rosette waiting list'
   const removal = canReply ? 'Didn’t sign up, or changed your mind? Reply to this email and we’ll remove you.' : 'Didn’t sign up? You can ignore this email.'
 

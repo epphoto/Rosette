@@ -1456,93 +1456,126 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus,#studio-main:focus{outline:none}
 @keyframes rec-blink{0%,100%{opacity:1}50%{opacity:.25}}
 
 /* ---------- Waiting list (/waitlist): a standalone pre-launch page ---------- */
-.wl{min-height:100svh;display:flex;flex-direction:column;background:radial-gradient(110% 70% at 100% 0%,var(--sky-soft) 0%,#fff 62%);padding:0 clamp(18px,4vw,56px)}
-.wl-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0}
+.wl{--field-line:#9a8689;min-height:100svh;display:flex;flex-direction:column;background:radial-gradient(110% 70% at 100% 0%,var(--sky-soft) 0%,#fff 62%);padding:0 clamp(18px,4vw,56px);font-family:"Inter Tight",var(--sans)}
+.wl input,.wl button,.wl legend{font-family:inherit}
+/* The product frame inside the tour is a replica of the app, so it keeps the app's Poppins. */
+.wl .product-frame{font-family:var(--sans)}
+.wl-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0;width:min(100%,1320px);margin:0 auto}
 .wl-head .folio-wordmark{font-size:1.65rem}
+.wl-head a{color:inherit;text-decoration:none}
+/* Copy and form on the left, the product tour on the right; stacked (copy first) at 1080px and narrower. */
 .wl-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:center;gap:clamp(36px,5vw,88px);width:min(100%,1320px);margin:0 auto;padding:clamp(24px,5vh,64px) 0 clamp(40px,7vh,80px)}
-/* The marketing column (copy, form, points) uses Inter Tight at lighter weights; the product tour keeps Poppins. */
-.wl-copy{max-width:620px;font-family:"Inter Tight",var(--sans)}
-.wl-copy input,.wl-copy button,.wl-copy legend{font-family:inherit}
+.wl-copy{max-width:600px}
 .wl-eyebrow{margin-bottom:16px;font-size:1rem;font-weight:600;letter-spacing:-.005em;color:var(--dim)}
-.wl-copy h1{font-size:clamp(2.5rem,min(4.8vw,7.6vh),4.6rem);font-weight:500;line-height:1.02;letter-spacing:-.035em}
+.wl-title h1{font-size:clamp(2.5rem,min(4.2vw,7vh),3.8rem);font-weight:500;line-height:1.03;letter-spacing:-.035em;text-wrap:balance}
 .wl-accent{color:var(--brand)}
-.wl-lede{margin-top:22px;font-size:1.08rem;font-weight:400;line-height:1.7;color:var(--muted);max-width:34em}
-.wl-signup{margin-top:34px}
-.wl-form{display:grid;gap:16px;max-width:460px}
-.wl-email input{width:100%;min-height:52px;font-size:1rem;padding:13px 16px;border-radius:10px;border:1px solid var(--line-2);box-shadow:none;background:#fff}
-.wl-email input:hover{border-color:var(--sky-3)}
-.wl-email input:focus,.wl-email input:focus-visible{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent)}
+.wl-lede{margin-top:22px;font-size:1.08rem;font-weight:400;line-height:1.65;color:var(--muted);max-width:34em}
+.wl-signup{margin-top:32px}
+.wl-form{display:grid;gap:18px;max-width:460px}
+.wl-email{display:grid;gap:8px}
+.wl-label,.wl-roles legend{font-size:.88rem;font-weight:500;color:var(--ink)}
+.wl-email input{width:100%;min-height:52px;font-size:1rem;padding:13px 16px;border-radius:10px;border:1px solid var(--field-line);box-shadow:none;background:#fff;caret-color:var(--brand)}
+.wl-email input::placeholder{color:var(--dim)}
+.wl-email input:hover{border-color:var(--ink)}
+.wl-email input:focus,.wl-email input:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-color:var(--brand);box-shadow:none}
 .wl-roles{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.wl-roles legend{float:left;width:100%;margin-bottom:9px;padding:0;font-size:.86rem;font-weight:500;color:var(--ink)}
-.wl-roles legend small{color:var(--dim);font-weight:400;margin-left:4px}
+.wl-roles legend{float:left;width:100%;margin-bottom:9px;padding:0}
+.wl-roles legend small{color:var(--dim);font-weight:400;font-size:inherit;margin-left:4px}
 .wl-roles label{position:relative;cursor:pointer}
 .wl-roles input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
-.wl-roles span{display:inline-flex;align-items:center;min-height:42px;padding:8px 16px;border-radius:10px;border:1px solid var(--line-2);background:#fff;font-size:.9rem;font-weight:500;transition:background .15s,border-color .15s}
+.wl-roles span{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--field-line);background:#fff;font-size:.92rem;font-weight:500;transition:background .15s,border-color .15s,color .15s}
 .wl-roles label:hover span{background:var(--sky-soft)}
-.wl-roles input:checked+span{background:var(--sky);border-color:var(--sky-3);color:var(--ink)}
+.wl-roles input:checked+span{background:var(--sky);border-color:var(--brand);color:var(--sky-ink)}
 .wl-roles input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
 .wl-trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .wl-form .primary{min-height:52px;font-size:1rem;font-weight:600;justify-self:start;padding:12px 24px;border-radius:10px;box-shadow:none}
 .wl-form .primary:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 .wl-form .form-error:empty{display:none}
-.wl-fine{font-size:.86rem;font-weight:400;color:var(--muted);margin-top:-4px}
-.wl-done{max-width:460px;padding:24px 26px;border-radius:18px;background:#fff;box-shadow:var(--shadow-md);outline:none}
-.wl-done-mark{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--sky);color:var(--brand-text)}
-.wl-done h2{margin-top:14px;font-size:1.5rem;letter-spacing:-.02em}
-.wl-done p{margin-top:6px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+.wl-fine{font-size:.86rem;font-weight:400;line-height:1.5;color:var(--muted);margin-top:-4px}
+/* Signed up: the rose blooms once, then what happens next. */
+.wl-done{max-width:460px;outline:none}
+.wl-done-mark{display:block;width:48px;height:48px;--rose:var(--brand);--mark-line:#fff;--cream:#fff}
+.wl-done-mark svg{width:100%;height:100%;display:block}
+.wl-done h2{margin-top:16px;font-size:1.6rem;font-weight:500;letter-spacing:-.025em}
+.wl-done p{margin-top:8px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
 .wl-done p b{color:var(--ink);font-weight:500}
-.wl-done .secondary{margin-top:18px}
-.wl-points{list-style:none;margin:40px 0 0;padding:26px 0 0;border-top:1px solid var(--line);display:grid;gap:14px;max-width:500px}
-.wl-points li{display:flex;gap:12px;align-items:flex-start;font-size:.95rem;font-weight:400;line-height:1.6;color:var(--muted)}
-.wl-points svg{flex:none;margin-top:2px;color:var(--brand)}
-.wl-points b{color:var(--ink);font-weight:600}
+.wl-done-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:20px}
+.wl-done .secondary{min-height:44px;border-radius:10px}
+.wl-change{min-height:44px;padding:0 2px;font-size:.92rem;font-weight:500;color:var(--brand-text);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.wl-change:hover{color:var(--ink)}
+.wl-change:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+@media(prefers-reduced-motion:no-preference){
+  .wl-done-mark svg{animation:wl-bloom .9s cubic-bezier(.16,1,.3,1) both}
+  .wl-done h2,.wl-done p,.wl-done-actions{animation:wl-rise .6s cubic-bezier(.16,1,.3,1) both}
+  .wl-done p{animation-delay:.06s}.wl-done-actions{animation-delay:.12s}
+}
+@keyframes wl-bloom{from{transform:scale(.35) rotate(-70deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes wl-rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+/* Product tour: the frame, then the current chapter, one progress segment per chapter and Pause. */
 .wl-stage{min-width:0}
 .wl-frame{margin:0;width:100%}
 .wl-frame .pv-window{aspect-ratio:16/12}
-.wl-caption{margin-top:14px;font-size:.8rem;color:var(--dim);text-align:center}
-/* Product tour: the current chapter under the frame, then one progress segment per chapter. */
+/* The pipeline is wider than the frame: fade its edge so the cut reads as a board that scrolls on. */
+.wl-frame [data-screen=crm]{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .wl-demo{margin-top:20px;padding:0 4px}
-.wl-demo-now{min-height:128px}
-.wl-demo-step{font-size:.76rem;font-weight:600;color:var(--brand-text);font-variant-numeric:tabular-nums}
-.wl-demo-now h3{margin-top:4px;font-size:1.12rem}
-.wl-demo-now p:not(.wl-demo-step){margin-top:4px;max-width:56ch;font-size:.92rem;line-height:1.55;color:var(--muted)}
-.wl-demo-tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
-.wl-demo-tags li{padding:3px 10px;border-radius:999px;background:var(--sky-soft);box-shadow:inset 0 0 0 1px var(--sky-2);color:var(--sky-ink);font-size:.74rem;font-weight:600}
-.wl-demo-nav{display:flex;align-items:center;gap:12px;margin-top:16px}
-.wl-chapters{flex:1;display:flex;gap:6px;margin:0;padding:0;list-style:none}
+.wl-demo-now{min-height:136px}
+.wl-caption{margin-top:14px;font-size:.84rem;color:var(--dim)}
+.wl-demo-step{font-size:.82rem;font-weight:600;color:var(--brand-text);font-variant-numeric:tabular-nums}
+.wl-demo-now h3{margin-top:4px;font-size:1.18rem;font-weight:500;letter-spacing:-.02em}
+.wl-demo-now p:not(.wl-demo-step){margin-top:4px;max-width:58ch;font-size:.95rem;line-height:1.55;color:var(--muted)}
+.wl-demo-tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:0;list-style:none}
+.wl-demo-tags li{padding:4px 11px;border-radius:999px;background:var(--sky-soft);box-shadow:inset 0 0 0 1px var(--sky-2);color:var(--sky-ink);font-size:.82rem;font-weight:500}
+.wl-demo-nav{display:flex;align-items:center;gap:10px;margin-top:8px}
+.wl-chapters{flex:1;display:flex;gap:4px;margin:0;padding:0;list-style:none}
 .wl-chapters li{flex:1}
-.wl-chapters button{display:block;width:100%;padding:10px 0;cursor:pointer}
+.wl-chapters button{display:block;width:100%;padding:20px 0;cursor:pointer;border-radius:6px}
+.wl-chapters button:focus-visible{outline:2px solid var(--brand);outline-offset:-4px}
 .wl-chapters i{display:block;position:relative;height:4px;border-radius:4px;background:var(--line-2);overflow:hidden}
 .wl-chapters i:after{content:"";position:absolute;inset:0;background:var(--brand);transform:scaleX(0);transform-origin:0 50%}
 .wl-chapters li.done i:after,.wl-chapters [aria-current=step] i:after{transform:none}
 .wl-chapters button:hover i{background:var(--sky-3)}
-.wl-demo-play{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink)}
+.wl-demo-play{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--field-line);color:var(--ink)}
 .wl-demo-play:hover{background:var(--hover)}
+.wl-demo-play:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 @media(prefers-reduced-motion:no-preference){
   .wl-demo.auto [aria-current=step] i:after{animation:wl-chapter var(--dur,4s) linear both}
 }
 @keyframes wl-chapter{from{transform:scaleX(0)}to{transform:none}}
-.wl-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;padding:22px 0;border-top:1px solid var(--line);color:var(--dim);font-size:.8rem;font-weight:500}
-.wl-foot span+span:before{content:"·";margin-right:9px}
+.wl-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;width:min(100%,1320px);margin:0 auto;padding:22px 0;border-top:1px solid var(--line);color:var(--dim);font-size:.84rem;font-weight:500}
+.wl-foot a{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.wl-foot a:hover{color:var(--ink);text-decoration-color:currentColor}
 .wl ::selection{background:var(--sky-2);color:var(--ink)}
-/* Stack before the preview column drops under 480px, where the gallery switches to its phone crop. */
+/* Privacy notice */
+.wl-doc{width:min(100%,680px);margin:0 auto;padding:clamp(24px,6vh,64px) 0 clamp(56px,9vh,96px);flex:1}
+.wl-doc h1{font-size:clamp(2.2rem,5vw,3rem);font-weight:500;letter-spacing:-.035em}
+.wl-doc-date{margin-top:8px;color:var(--dim);font-size:.9rem}
+.wl-doc h2{margin-top:36px;font-size:1.15rem;font-weight:600;letter-spacing:-.01em}
+.wl-doc p,.wl-doc li{margin-top:10px;font-size:1rem;line-height:1.7;color:var(--muted);max-width:66ch}
+.wl-doc>p:nth-of-type(2){margin-top:28px;color:var(--ink);font-size:1.08rem}
+.wl-doc ul{list-style:disc;padding-left:1.2em;margin-top:8px}
+.wl-doc li::marker{color:var(--brand)}
+.wl-doc li{margin-top:6px}
+.wl-doc a{color:var(--brand-text);text-underline-offset:3px}
+.wl-doc .wl-doc-back{margin-top:40px}
+/* Stacked: one centered column, copy first, then the tour. */
 @media(max-width:1080px){
-  .wl-main{grid-template-columns:1fr;gap:44px;padding-top:20px}
-  .wl-copy{max-width:600px}
-  .wl-copy h1{font-size:clamp(2.6rem,6.4vw,3.6rem)}
-  .wl-stage{max-width:640px}
+  .wl-main{grid-template-columns:1fr;gap:44px;width:min(100%,680px);padding-top:20px}
+  .wl-copy{max-width:none}
+  .wl-title h1{font-size:clamp(2.6rem,6.4vw,3.6rem)}
+  .wl-head,.wl-foot{width:min(100%,680px)}
 }
 @media(max-width:600px){
   .wl-head{padding:16px 0}
   .wl-head .folio-wordmark{font-size:1.4rem}
-  .wl-copy h1{font-size:clamp(2.2rem,10vw,2.75rem)}
+  .wl-title h1{font-size:clamp(2.2rem,10vw,2.75rem)}
+  .wl-eyebrow{margin-bottom:12px}
   .wl-lede{font-size:1rem}
+  .wl-signup{margin-top:28px}
   .wl-form .primary{justify-self:stretch}
   .wl-frame .pv-window{aspect-ratio:1/1.08}
   /* The phone crop needs ~362px; let the frame bleed into the gutter so nothing clips. */
   .wl-frame{width:calc(100% + 16px);margin:0 -8px}
-  .wl-foot span+span:before{content:none}
-  .wl-foot{gap:6px 14px}
+  .wl-demo-now{min-height:0}
 }
 .wl-done:focus,.wl-done:focus-visible{outline:none}
 

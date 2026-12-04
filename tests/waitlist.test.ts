@@ -20,10 +20,18 @@ test('waiting list accepts emails once, ignores bots and never reads the list ba
   // Unknown roles are dropped; the source is reduced to safe characters.
   assert.equal((await join_({ email: 'leo@studio.example', role: 'admin', source: 'news<script>letter' })).status, 200)
   // The hidden field means a bot: reply as if it worked, store nothing.
-  assert.equal((await join_({ email: 'bot@spam.example', company: 'Acme' })).status, 200)
+  assert.equal((await join_({ email: 'bot@spam.example', rz_hp: 'Acme' })).status, 200)
+  // Submitted faster than a person types: asked to try again, nothing stored.
+  const quick = await join_({ email: 'fast@studio.example', t: 120 })
+  assert.equal(quick.status, 400); assert.match((await quick.json()).error, /once more/)
   assert.equal((await join_({ email: 'x@other.example' }, 'https://evil.example')).status, 403)
   assert.equal((await handle(new Request('http://localhost:3000/api/waitlist'))).status, 401)
 
+
+  // One connection gets 8 tries in 10 minutes, then a 429.
+  const fromIp = (n: number) => handle(new Request('http://localhost:3000/api/waitlist', { method: 'POST', headers: { origin: 'http://localhost:3000', 'x-real-ip': '203.0.113.9' }, body: JSON.stringify({ email: 'not-an-email-' + n }) }))
+  for (let i = 0; i < 8; i++) assert.equal((await fromIp(i)).status, 400)
+  assert.equal((await fromIp(8)).status, 429)
 
   const rows = await query('SELECT email,role,source FROM waitlist ORDER BY created')
   assert.deepEqual(rows.map(r => ({ ...r })), [
@@ -58,7 +66,7 @@ test('waiting list accepts emails once, ignores bots and never reads the list ba
     assert.match(sent[0].text, /your films/); assert.match(sent[0].text, /http:\/\/localhost:3000\/waitlist/); assert.match(sent[0].html, /Reply to this email/)
     assert.equal((await join_({ email: 'nina@films.example' })).status, 200)
     assert.equal(sent.length, 1, 'joining again sends nothing')
-    assert.equal((await join_({ email: 'bot2@spam.example', company: 'Acme' })).status, 200)
+    assert.equal((await join_({ email: 'bot2@spam.example', rz_hp: 'Acme' })).status, 200)
     assert.equal(sent.length, 1, 'bots get nothing')
     resendStatus = 500
     const failed = await join_({ email: 'omar@photo.example', role: 'photo' })
