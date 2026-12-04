@@ -10,7 +10,7 @@ const FREE = 'Free to start · No card needed'
 // Demo studios for the brand switcher. Synthetic: they show how one gallery re-themes, nothing more.
 // Accents are darkened so white text on them clears 4.5:1.
 const studios: (SampleStudio & { note: string })[] = [
-  { ...sampleStudio, note: 'Travel films' },
+  { ...sampleStudio, note: 'Interviews' },
   { name: 'NORTHBOUND', accent: '#26785a', note: 'Automotive', title: 'The 911, Restored', date: sampleStudio.date, cover: '/sample/film.jpg', film: 'The 911 — Shakedown drive.mp4' },
   { name: 'saltline.', accent: '#2468c9', note: 'Wedding photography', title: 'Ava & Leo, Big Sur', date: sampleStudio.date, cover: '/sample/photo-coast.jpg', film: 'Ava & Leo — Highlight film.mp4' },
 ]

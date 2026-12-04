@@ -9,11 +9,11 @@ const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 
 const dueLabel = (n: number) => n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new Date(plusDays(n) + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 
 export interface SampleStudio { name: string, accent: string, title: string, date: string, cover: string, film: string }
-export const sampleStudio: SampleStudio = { name: 'Westward Studio', accent: '#9a5b13', title: 'Pacific Coast Run', date: plusDays(-12), cover: '/demo/ferrari-barn-wide.jpg', film: 'Pacific Coast Run.mp4' }
+export const sampleStudio: SampleStudio = { name: 'Westward Studio', accent: '#9a5b13', title: 'The Abittan Interview', date: plusDays(-12), cover: '/demo/interview.jpg', film: 'The Abittan Interview.mp4' }
 
 // Photographers of the demo photos, credited wherever their photo shows.
 const PHOTO_BY: Record<string, string> = {
-  '/demo/ferrari-barn.jpg': 'Leo Lin', '/demo/ferrari-barn-wide.jpg': 'Leo Lin',
+  '/demo/ferrari-barn.jpg': 'Leo Lin',
   '/demo/nyc-street.jpg': 'Zadid Pathan', '/demo/convertible.jpg': 'Zadid Pathan',
 }
 const creditText = (src = '') => PHOTO_BY[src] ? 'Photo: ' + PHOTO_BY[src] : ''
@@ -22,29 +22,29 @@ const credit = (src = '', extra = '') => creditText(src) ? '<small class="pv-cre
 type Row = { name: string, meta: string, poster?: string, icon?: string }
 const FOLDERS: [string, Row[]][] = [
   ['Raw Footage', [
-    { name: 'A-cam — Highway 1 pull 001.mov', meta: '12:41 · Landscape 3840×2160 · 8.4 GB · Ready', poster: '/sample/film.jpg' },
+    { name: 'A-cam — Interview wide 001.mov', meta: '16:08 · Landscape 3840×2160 · 8.4 GB · Ready', poster: '/demo/interview.jpg' },
     { name: 'Stills — Mercer St 001.jpg', meta: 'Vertical 3840×5760 · 9.2 MB · Ready', poster: '/demo/nyc-street.jpg' },
     { name: 'Stills — Cockpit 004.jpg', meta: 'Vertical 3840×5760 · 8.1 MB · Ready', poster: '/demo/convertible.jpg' },
-    { name: 'Audio — Engine room tone.wav', meta: '04:12 · 46 MB · Ready', icon: 'file' },
+    { name: 'Audio — Lav mic 001.wav', meta: '04:12 · 46 MB · Ready', icon: 'file' },
   ]],
   ['Project Files', [
     { name: 'Shot list.pdf', meta: '220 KB · Ready', icon: 'file' },
     { name: 'Client brief.pdf', meta: '1.1 MB · Ready', icon: 'file' },
   ]],
   ['Working Edits', [
-    { name: 'Pacific Coast Run — v3 review.mp4', meta: '03:42 · Landscape 1920×1080 · 1.2 GB · Ready', poster: '/sample/film.jpg' },
-    { name: 'Coastline vertical — v2 review.mp4', meta: '00:45 · Vertical 1080×1920 · 180 MB · Ready', poster: '/sample/vertical.jpg' },
+    { name: 'The Abittan Interview — v3 review.mp4', meta: '03:42 · Landscape 1920×1080 · 1.2 GB · Ready', poster: '/demo/interview.jpg' },
+    { name: 'Abittan vertical — v2 review.mp4', meta: '00:45 · Vertical 1080×1920 · 180 MB · Ready', poster: '/demo/interview-vertical.jpg' },
     { name: 'Grade notes.pdf', meta: '640 KB · Ready', icon: 'file' },
   ]],
   ['Final Deliverables', [
-    { name: 'Pacific Coast Run.mp4', meta: '03:42 · Landscape 1920×1080 · 2.1 GB · Ready', poster: '/sample/film.jpg' },
-    { name: 'Coastline — Vertical Cut.mp4', meta: '00:45 · Vertical 1080×1920 · 310 MB · Ready', poster: '/sample/vertical.jpg' },
+    { name: 'The Abittan Interview.mp4', meta: '03:42 · Landscape 1920×1080 · 2.1 GB · Ready', poster: '/demo/interview.jpg' },
+    { name: 'Abittan Interview — Vertical Cut.mp4', meta: '00:45 · Vertical 1080×1920 · 310 MB · Ready', poster: '/demo/interview-vertical.jpg' },
     { name: '911 Turbo — 001.jpg', meta: 'Vertical 3840×5760 · 5.5 MB · Ready', poster: '/demo/porsche-garage.jpg' },
     { name: '911 Turbo — 014.jpg', meta: 'Vertical 3840×5760 · 8.7 MB · Ready', poster: '/demo/porsche-turbo.jpg' },
   ]],
 ]
 const COUNTS: Record<string, number> = { 'Raw Footage': 24, 'Project Files': 2, 'Working Edits': 3, 'Final Deliverables': 4 }
-const UPLOAD = { name: 'A-cam — Highway 1 pull 002.mov', size: 8.4 }
+const UPLOAD = { name: 'A-cam — Interview wide 002.mov', size: 8.4 }
 
 type Job = { title: string, client: string, value: string, shoot?: number, next?: [number, string], project?: boolean }
 const STAGES: [string, string][] = [['new', 'New inquiry'], ['conversation', 'In conversation'], ['proposal', 'Proposal sent'], ['booked', 'Booked'], ['lost', 'Lost']]
@@ -53,7 +53,7 @@ const BOARD: Record<string, Job[]> = {
   new: [MOVER, { title: 'Harbor Coffee brand film', client: 'Harbor Coffee Co.', value: '$6,500', next: [1, 'Reply to inquiry'] }],
   conversation: [{ title: 'Summit Outfitters launch', client: 'Summit Outfitters', value: '$12,000', shoot: 40, next: [2, 'Send proposal'] }],
   proposal: [{ title: 'The 911, Restored', client: 'Northbound Garage', value: '$9,200', next: [5, 'Check in'] }],
-  booked: [{ title: 'Pacific Coast Run', client: 'Coastline Tours', value: '$7,500', project: true }],
+  booked: [{ title: 'The Abittan Interview', client: 'Abittan', value: '$7,500', project: true }],
   lost: [],
 }
 
@@ -84,8 +84,8 @@ const queueHtml = (pct: number) => {
 }
 
 const SECTIONS: [string, { id: string, name: string, video?: boolean, vertical?: boolean, src?: string }[]][] = [
-  ['Highlight Film', [{ id: 'film', name: 'Pacific Coast Run.mp4', video: true }]],
-  ['Social Clips', [{ id: 'vertical', name: 'Coastline — Vertical Cut.mp4', video: true, vertical: true }]],
+  ['Highlight Film', [{ id: 'film', name: 'The Abittan Interview.mp4', video: true, src: '/demo/interview.jpg' }]],
+  ['Social Clips', [{ id: 'vertical', name: 'Abittan Interview — Vertical Cut.mp4', video: true, vertical: true, src: '/demo/interview-vertical.jpg' }]],
   ['Photo Set', [{ id: 'porsche-garage', name: '911 Turbo — 001.jpg', src: '/demo/porsche-garage.jpg' }, { id: 'porsche-turbo', name: '911 Turbo — 014.jpg', src: '/demo/porsche-turbo.jpg' }, { id: 'ferrari-barn', name: '458 Italia — 027.jpg', src: '/demo/ferrari-barn.jpg' }]],
 ]
 type BuildState = { featured: boolean, published: boolean }
@@ -94,19 +94,19 @@ const tile = (f: SECTIONS_ITEM, featured: boolean) => '<li class="tile' + (featu
 type SECTIONS_ITEM = typeof SECTIONS[number][1][number]
 const builderHtml = (st: BuildState) => {
   const status = st.published ? ['live', 'Live · up to date', 'Your client sees exactly this version.'] : ['', 'Private draft', 'Only you can see this gallery until you publish it.']
-  return '<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea rows="3" tabindex="-1">Thank you for a beautiful day on the coast. Your film, the vertical cut and the photo set are ready.</textarea></label><p class="feature-hint">' + icon('flag', 14) + ' ' + (st.featured ? 'Featured film: <b>Pacific Coast Run.mp4</b>. It opens the gallery in the large player.' : 'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.') + '</p></div>' +
+  return '<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea rows="3" tabindex="-1">Thank you for sitting down with us. Your interview, the vertical cut and the photo set are ready.</textarea></label><p class="feature-hint">' + icon('flag', 14) + ' ' + (st.featured ? 'Featured film: <b>The Abittan Interview.mp4</b>. It opens the gallery in the large player.' : 'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.') + '</p></div>' +
     '<div class="section-title"><h2>Sections</h2><button class="plain" tabindex="-1">' + icon('plus', 15) + 'Add section</button></div>' +
     SECTIONS.map(([name, items]) => '<div class="builder-section"><div class="section-row"><label class="section-name-wrap">' + icon('edit', 14) + '<input class="section-name" tabindex="-1" value="' + esc(name) + '"></label><span class="subtle">' + items.length + '</span></div><ul class="tile-grid">' + items.map(f => tile(f, st.featured && f.id === 'film')).join('') + '</ul></div>').join('') + '</section>' +
     '<aside class="delivery"><h2>Delivery</h2><span class="status ' + status[0] + '">' + status[1] + '</span><p class="delivery-note">' + status[2] + ' <span class="save-state">All changes saved</span></p>' +
     '<div class="download-setting"><label class="check-line"><input type="checkbox" tabindex="-1" checked>Allow original downloads</label><small>' + (st.published ? '<b>Applies to the live gallery right away.</b>' : 'Off by default. Applies when you publish.') + '</small></div>' +
     '<button class="secondary" tabindex="-1">' + icon('eye', 16) + 'Preview as client</button><button class="primary" data-publish tabindex="-1"' + (st.published ? ' disabled' : '') + '>' + icon('layers', 16) + (st.published ? 'Publish changes' : 'Publish gallery') + '</button><p class="delivery-hint">' + (st.published ? 'Nothing new to publish.' : '') + '</p>' +
-    (st.published ? '<div class="share-box"><label>Client link<input readonly tabindex="-1" value="' + esc(location.origin + '/g/pacific-coast-run') + '"></label><div class="share-actions"><button class="secondary small" data-copy tabindex="-1">' + icon('link', 14) + 'Copy link</button><a class="secondary small">' + icon('external', 14) + 'Open</a></div><div class="share-actions"><button class="plain" tabindex="-1">Replace link</button><button class="plain danger" tabindex="-1">Unpublish</button></div></div>' : '') + '</aside></div>'
+    (st.published ? '<div class="share-box"><label>Client link<input readonly tabindex="-1" value="' + esc(location.origin + '/g/abittan-interview') + '"></label><div class="share-actions"><button class="secondary small" data-copy tabindex="-1">' + icon('link', 14) + 'Copy link</button><a class="secondary small">' + icon('external', 14) + 'Open</a></div><div class="share-actions"><button class="plain" tabindex="-1">Replace link</button><button class="plain danger" tabindex="-1">Unpublish</button></div></div>' : '') + '</aside></div>'
 }
 
 const clientHtml = (s: SampleStudio) => '<div class="client-gallery pv-client" style="--accent:' + s.accent + '"><header class="client-header"><span class="client-monogram" data-s-initial>' + esc(initials(s.name)) + '</span><b data-s-name>' + esc(s.name) + '</b><button class="gallery-index-link" type="button" tabindex="-1">Browse files ' + icon('grid', 15) + '</button></header>' +
   '<main class="gallery-main"><section class="gallery-hero has-cover"><img alt="" src="' + s.cover + '" data-s-cover><small class="pv-credit pv-credit-hero" data-s-credit' + (creditText(s.cover) ? '' : ' hidden') + '>' + esc(creditText(s.cover)) + '</small><div><h1 data-s-title>' + esc(s.title) + '</h1><span data-s-line>' + esc(s.name + ' · ' + dateText(s.date)) + '</span></div></section>' +
-  '<section class="featured"><div class="section-title"><h2>Featured film</h2><a class="secondary pv-dl">' + icon('download', 17) + 'Download original</a></div><div class="feature-frame"><video class="full-media" muted loop playsinline preload="none" poster="/sample/film.jpg" src="/sample/film.mp4"></video></div><p data-s-film>' + esc(s.film) + '</p></section>' +
-  '<section><div class="section-title"><h2>Gallery files</h2><span class="subtle">5 items</span></div><div class="client-section"><h3>Social Clips</h3><div class="clip-grid"><article class="clip-card vertical"><span class="clip-thumb"><img src="/sample/vertical.jpg" alt=""><span class="play-dot">' + icon('play', 16) + '</span><span class="duration">0:45</span></span><div class="clip-meta"><div><b>Coastline — Vertical Cut.mp4</b><small>Vertical clip</small></div><a class="download-small pv-dl">' + icon('download', 17) + '</a></div></article></div></div></section></main>' +
+  '<section class="featured"><div class="section-title"><h2>Featured film</h2><a class="secondary pv-dl">' + icon('download', 17) + 'Download original</a></div><div class="feature-frame"><video class="full-media" muted loop playsinline preload="none" poster="/demo/interview.jpg" src="/demo/interview.mp4"></video></div><p data-s-film>' + esc(s.film) + '</p></section>' +
+  '<section><div class="section-title"><h2>Gallery files</h2><span class="subtle">5 items</span></div><div class="client-section"><h3>Social Clips</h3><div class="clip-grid"><article class="clip-card vertical"><span class="clip-thumb"><img src="/demo/interview-vertical.jpg" alt=""><span class="play-dot">' + icon('play', 16) + '</span><span class="duration">0:45</span></span><div class="clip-meta"><div><b>Abittan Interview — Vertical Cut.mp4</b><small>Vertical clip</small></div><a class="download-small pv-dl">' + icon('download', 17) + '</a></div></article></div></div></section></main>' +
   '<footer class="gallery-foot" data-s-foot>Delivered by ' + esc(s.name) + '</footer></div>'
 // What a client sees once the link is turned off: the real "Gallery unavailable" page.
 const offHtml = () => '<div class="wait error-page"><h1>Gallery unavailable</h1><div class="error" role="presentation">This gallery is unavailable.</div><button class="secondary" tabindex="-1">Try again</button></div>'
@@ -127,11 +127,11 @@ const overviewHtml = () => {
     '<li><span class="due today">' + icon('calendar', 14) + 'Today</span><a class="ov-row-main"><b>Reply to inquiry</b><small>Mara Ellis · Mara & Jon — Elopement film</small></a>' + icon('chevron', 16) + '</li>' +
     '<li><span class="due overdue">' + icon('calendar', 14) + 'Overdue</span><a class="ov-row-main"><b>Confirm shoot location</b><small>Summit Outfitters · Summit Outfitters launch</small></a>' + icon('chevron', 16) + '</li></ul></section>' +
     '<section class="ov-pane"><header class="ov-pane-head"><h2>Galleries in draft</h2><span class="ov-count">2</span><a class="textlink">All galleries</a></header><ul class="ov-rows">' +
-    '<li><a class="ov-thumb"><img alt="" src="/demo/ferrari-barn.jpg"></a><a class="ov-row-main"><b>Pacific Coast Run</b><small>Coastline Tours · 5 files ready to place</small>' + credit('/demo/ferrari-barn.jpg') + '</a><a class="secondary small">Build gallery</a></li>' +
+    '<li><a class="ov-thumb"><img alt="" src="/demo/interview.jpg"></a><a class="ov-row-main"><b>The Abittan Interview</b><small>Abittan · 5 files ready to place</small></a><a class="secondary small">Build gallery</a></li>' +
     '<li><a class="ov-thumb"><img alt="" src="/demo/nyc-street.jpg"></a><a class="ov-row-main"><b>Ava & Leo, Big Sur</b><small>Ava Reyes · Live · unpublished changes</small>' + credit('/demo/nyc-street.jpg') + '</a><a class="secondary small">Publish changes</a></li></ul></section></div>' +
     numbersHtml() +
     '<section class="ov-recent"><div class="section-title"><h2>Recent projects</h2><a class="textlink">View all</a></div><div class="project-grid overview-grid">' +
-    ([['Pacific Coast Run', 'Coastline Tours', '/demo/ferrari-barn.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/demo/nyc-street.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/demo/porsche-garage.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
+    ([['The Abittan Interview', 'Abittan', '/demo/interview.jpg', false, 31, -12], ['Ava & Leo, Big Sur', 'Ava Reyes', '/demo/nyc-street.jpg', true, 214, -40], ['The 911, Restored', 'Northbound Garage', '/demo/porsche-garage.jpg', true, 48, -64]] as [string, string, string, boolean, number, number][])
       .map(([t, c, img, live, n, d]) => '<a class="project-card"><div class="project-art"><img src="' + img + '" alt=""><span class="status ' + (live ? 'live' : '') + '">' + (live ? 'Published' : 'Private') + '</span></div><div class="project-meta"><h3>' + esc(t) + '</h3><p>' + esc(c) + '</p>' + credit(img) + '<div><span>' + icon('file', 14) + n + ' files</span><span>' + dateText(plusDays(d)) + '</span></div></div></a>').join('') +
     '</div></section></div>'
 }
@@ -145,7 +145,7 @@ type Screen = { app: boolean, url: string, html: () => string, crop: { d: Crop, 
 const SCREENS: Record<string, Screen> = {
   overview: { app: true, url: 'Studio · <b>Overview</b>', html: overviewHtml, crop: { d: { rw: [640, 860] }, m: { rw: 430, scale: 0.84 } } },
   copy: {
-    app: true, url: 'Pacific Coast Run · <b>Gallery builder</b>', html: () => builderHtml({ featured: true, published: true }),
+    app: true, url: 'The Abittan Interview · <b>Gallery builder</b>', html: () => builderHtml({ featured: true, published: true }),
     crop: { d: { rw: 940, scale: 0.92, focusEnd: '.share-box', focusX: '.delivery' }, m: { rw: 400, scale: 0.9, focusEnd: '.share-box' } },
     play: (el, f) => {
       f.at(900, () => press(el.querySelector('[data-copy]')))
@@ -154,26 +154,26 @@ const SCREENS: Record<string, Screen> = {
     },
   },
   numbers: { app: true, url: 'Studio · <b>Overview</b>', html: overviewHtml, crop: { d: { rw: 740, scale: 0.86, focus: '.ov-metrics' }, m: { rw: 430, scale: 0.84, focus: '.ov-metrics' } } },
-  client: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },
-  privacy: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820], focus: '.featured' }, m: { rw: 430, scale: 0.84, focus: '.featured' } } },
-  off: { app: false, url: 'Private link <b>/g/pacific-coast-run</b>', html: offHtml, crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },
+  client: { app: false, url: 'Private link <b>/g/abittan-interview</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },
+  privacy: { app: false, url: 'Private link <b>/g/abittan-interview</b>', html: () => clientHtml(sampleStudio), crop: { d: { rw: [620, 820], focus: '.featured' }, m: { rw: 430, scale: 0.84, focus: '.featured' } } },
+  off: { app: false, url: 'Private link <b>/g/abittan-interview</b>', html: offHtml, crop: { d: { rw: [620, 820] }, m: { rw: 430, scale: 0.84 } } },
   crm: {
     app: true, url: 'Clients · <b>Pipeline</b>', html: crmHtml, crop: { d: { rw: 1000, scale: 0.9 }, m: { rw: 1000, scale: 0.8 } },
     play: (el, f) => f.at(700, () => moveCard(el, f)),
     settle: el => moveCard(el, null),
   },
   upload: {
-    app: true, url: 'Pacific Coast Run · <b>Project files</b>', html: () => filesHtml('Raw Footage', queueHtml(18)), crop: { d: { rw: [640, 860] }, m: { rw: 430, scale: 0.84 } },
+    app: true, url: 'The Abittan Interview · <b>Project files</b>', html: () => filesHtml('Raw Footage', queueHtml(18)), crop: { d: { rw: [640, 860] }, m: { rw: 430, scale: 0.84 } },
     play: (el, f) => f.at(500, () => runUpload(el, f)),
     settle: el => { el.querySelector('#upload-queue')!.innerHTML = queueHtml(64) },
   },
   folders: {
-    app: true, url: 'Pacific Coast Run · <b>Project files</b>', html: () => filesHtml('Raw Footage'), crop: { d: { rw: [640, 860] }, m: { rw: 430, scale: 0.84 } },
+    app: true, url: 'The Abittan Interview · <b>Project files</b>', html: () => filesHtml('Raw Footage'), crop: { d: { rw: [640, 860] }, m: { rw: 430, scale: 0.84 } },
     play: (el, f) => { f.at(1300, () => pickFolder(el, f, 'Working Edits')); f.at(2700, () => pickFolder(el, f, 'Final Deliverables')) },
     settle: (el, f) => pickFolder(el, f, 'Final Deliverables'),
   },
   deliver: {
-    app: true, url: 'Pacific Coast Run · <b>Gallery builder</b>', html: () => builderHtml({ featured: false, published: false }),
+    app: true, url: 'The Abittan Interview · <b>Gallery builder</b>', html: () => builderHtml({ featured: false, published: false }),
     crop: { d: { rw: [700, 900] }, m: { rw: 420, scale: 0.84, focus: '.builder-section' } },
     play: (el, f) => {
       f.at(700, () => press(el.querySelector('[data-flag="film"]')))
@@ -210,7 +210,7 @@ function runUpload(el: HTMLElement, f: Frame) {
     bar.value = pct; text.textContent = 'Uploading · ' + (UPLOAD.size * pct / 100).toFixed(1) + ' GB / ' + UPLOAD.size + ' GB'
     if (k < 1) { f.raf = requestAnimationFrame(step); return }
     el.querySelector('#upload-queue')!.innerHTML = queueHtml(100)
-    el.querySelector('[data-rows]')!.insertAdjacentHTML('afterbegin', fileRow({ name: UPLOAD.name, meta: '12:02 · Landscape 3840×2160 · 8.4 GB · Preparing preview', poster: '/sample/film.jpg' }, true))
+    el.querySelector('[data-rows]')!.insertAdjacentHTML('afterbegin', fileRow({ name: UPLOAD.name, meta: '12:02 · Landscape 3840×2160 · 8.4 GB · Preparing preview', poster: '/demo/interview.jpg' }, true))
     el.querySelector('[data-files-count]')!.textContent = (COUNTS['Raw Footage'] + 1) + ' files'
     el.querySelector('.folders .selected small')!.textContent = String(COUNTS['Raw Footage'] + 1)
   }
