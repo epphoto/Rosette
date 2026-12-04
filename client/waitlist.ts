@@ -24,10 +24,11 @@ export function waitlistView(root: HTMLElement) {
   const source = q.get('ref') || q.get('utm_source') || ''
   root.innerHTML = `
     <div class="wl">
-      <header class="wl-head">${brand()}<span class="wl-soon"><i aria-hidden="true"></i>Launching soon</span></header>
+      <header class="wl-head">${brand()}</header>
       <main class="wl-main">
         <section class="wl-copy" aria-labelledby="wl-title">
-          <h1 id="wl-title">Deliver the work.<br><em>Run the business.</em></h1>
+          <p class="wl-eyebrow">Coming Soon</p>
+          <h1 id="wl-title">Deliver the work.<br><span class="wl-accent">Run the business.</span></h1>
           <p class="wl-lede">Rosette is the private workspace for videographers and photographers: cloud storage for every shoot, client galleries branded as you, and simple client tracking, all in one place.</p>
           <div class="wl-signup">
             <form class="wl-form" novalidate>
