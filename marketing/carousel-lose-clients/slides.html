@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rosette carousel: 5 ways you lose the client</title>
+<style>
+  @font-face { font-family: Poppins; src: url(../../public/fonts/poppins-400-latin.woff2) format("woff2"); font-weight: 400; font-display: block; }
+  @font-face { font-family: Poppins; src: url(../../public/fonts/poppins-500-latin.woff2) format("woff2"); font-weight: 500; font-display: block; }
+  @font-face { font-family: Poppins; src: url(../../public/fonts/poppins-600-latin.woff2) format("woff2"); font-weight: 600; font-display: block; }
+  @font-face { font-family: "Inter Tight"; src: url(../../public/fonts/inter-tight-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: block; }
+  @font-face { font-family: "JetBrains Mono"; src: url(../../public/fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: block; }
+
+  :root { --ink: #141012; --rose: #c8324a; --muted: #55494c; --blush: #fcf3f1; --blush-2: #f8e3df; --blush-3: #f1cfc8; --m: 96px; }
+  @page { size: 1080px 1350px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  body { font-family: Poppins, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  .slide { position: relative; width: 1080px; height: 1350px; overflow: hidden; background: #fff; break-after: page; }
+  .key { color: var(--rose); }
+  h1, h2 { font-weight: 600; letter-spacing: -0.03em; line-height: 1.06; text-wrap: balance; }
+  .pain p, .turn li { text-wrap: pretty; }
+  .arrow { width: 1em; height: 1em; flex: none; }
+
+  /* Footer: identical on every slide; items sit on one bottom line so the counter never moves. */
+  .foot { position: absolute; left: var(--m); right: var(--m); bottom: var(--m); display: flex; align-items: flex-end; justify-content: space-between; }
+  .count { font-weight: 500; font-size: 28px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+  /* The real logo, from brand() / ROSETTE_MARK in client/ui.ts; the flower takes the same rose as the type here. */
+  .folio-wordmark { display: inline-flex; align-items: center; gap: .16em; font-family: "Inter Tight", sans-serif; font-weight: 700; font-size: 34px; line-height: 1; letter-spacing: -.03em; color: var(--ink); white-space: nowrap; --rose: #c8324a; --mark-line: #ffffff; --cream: #ffffff; }
+  .folio-wordmark > span { transform: translateY(-.04em); }
+  .rosette-mark { width: .98em; height: .98em; flex: none; }
+
+  /* 1 · Hook */
+  .wash { background: radial-gradient(120% 78% at 100% 0%, var(--blush-3) 0%, var(--blush-2) 22%, var(--blush) 44%, #fff 70%); }
+  .hook h1 { position: absolute; left: var(--m); right: var(--m); top: 210px; font-size: 104px; }
+  .hook h1 .key { display: block; margin-top: 28px; font-size: 150px; line-height: 1.02; letter-spacing: -0.035em; }
+  .hook .swipe { position: absolute; left: var(--m); right: var(--m); bottom: 214px; display: flex; align-items: center; justify-content: space-between; font-size: 38px; font-weight: 500; color: var(--muted); }
+  .hook .swipe b { display: inline-flex; align-items: center; gap: 14px; font-weight: 600; color: var(--rose); }
+
+  /* 2–6 · Pains: a soft number marks the place, the copy sits on the optical centre, rose belongs to the key word. */
+  .pain .num { position: absolute; left: var(--m); top: var(--m); font-size: 168px; font-weight: 600; line-height: 1; letter-spacing: -0.04em; color: var(--blush-3); font-variant-numeric: tabular-nums; }
+  .pain .copy { position: absolute; left: var(--m); right: var(--m); top: 300px; bottom: 200px; display: flex; flex-direction: column; justify-content: center; }
+  .pain h2 { font-size: 104px; }
+  .pain h2 .hang { margin-left: -0.42em; }
+  .pain p { margin-top: 56px; max-width: 860px; font-size: 44px; line-height: 1.42; color: var(--muted); }
+  .mono { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 0.9em; letter-spacing: -0.01em; color: var(--ink); background: var(--blush); border-radius: 10px; padding: 0.04em 0.28em; }
+
+  /* 7 · The turn: the answer, each line tagged with the pains it answers, then the real gallery large. */
+  .turn h2 { position: absolute; left: var(--m); right: var(--m); top: var(--m); font-size: 74px; }
+  .turn h2 .key { display: block; margin-top: 6px; }
+  .turn .list { position: absolute; left: var(--m); right: var(--m); top: 372px; }
+  .turn .list p { font-size: 32px; font-weight: 500; color: var(--muted); }
+  .turn ul { list-style: none; margin-top: 20px; display: grid; gap: 16px; }
+  .turn li { display: grid; grid-template-columns: 104px 1fr; align-items: baseline; font-size: 36px; line-height: 1.28; color: var(--ink); }
+  .turn li i { font-style: normal; font-size: 26px; font-weight: 600; color: var(--rose); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; white-space: nowrap; }
+  .turn .shot { position: absolute; left: var(--m); top: 774px; width: 1296px; height: 392px; overflow: hidden; border-radius: 16px 0 0 16px; box-shadow: 0 22px 44px -26px rgba(42,16,21,0.45); }
+  .turn .shot img { display: block; width: 1296px; height: auto; margin-top: -8px; }
+  .turn .sample { position: absolute; right: var(--m); top: 726px; font-size: 24px; font-weight: 500; color: var(--muted); }
+
+  /* 8 · CTA */
+  .cta .stack { position: absolute; left: var(--m); right: var(--m); top: 220px; display: flex; flex-direction: column; align-items: flex-start; }
+  .cta h2 { font-size: 112px; }
+  .cta h2 .key { display: block; margin-top: 10px; }
+  .cta .body { margin-top: 52px; font-size: 44px; color: var(--muted); }
+  .cta .pill { margin-top: 48px; display: inline-flex; align-items: center; padding: 34px 60px; border-radius: 999px; background: var(--rose); color: #fff; font-size: 40px; font-weight: 600; letter-spacing: -0.01em; }
+  .cta .foot .folio-wordmark { font-size: 92px; }
+  /* LinkedIn has no bio link: the PDF export swaps the line (render.mjs adds .linkedin). */
+  .li-only, .linkedin .ig-only { display: none; }
+  .linkedin .li-only { display: inline; }
+</style>
+</head>
+<body>
+
+<!-- 1 · Hook -->
+<section class="slide hook wash">
+  <h1>You nailed the shoot.<span class="key">Then you lost the client.</span></h1>
+  <p class="swipe"><span>5 ways it happens</span><b><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> swipe</b></p>
+  <div class="foot">LOGO<span class="count">1/8</span></div>
+</section>
+
+<!-- 2 · 01 -->
+<section class="slide pain">
+  <div class="num">01</div>
+  <div class="copy">
+    <h2>The link <span class="key">expired</span>.</h2>
+    <p>WeTransfer, 7 days, gone. Your client opens it a week later and sees an error page, and it looks like your mistake.</p>
+  </div>
+  <div class="foot">LOGO<span class="count">2/8</span></div>
+</section>
+
+<!-- 3 · 02 -->
+<section class="slide pain">
+  <div class="num">02</div>
+  <div class="copy">
+    <h2>It didn’t look like <span class="key">you</span>.</h2>
+    <p>A plain Google Drive folder full of files named <span class="mono">IMG_4821.jpg</span>. You spent hours on the edit, and the delivery felt like an afterthought.</p>
+  </div>
+  <div class="foot">LOGO<span class="count">3/8</span></div>
+</section>
+
+<!-- 4 · 03 -->
+<section class="slide pain">
+  <div class="num">03</div>
+  <div class="copy">
+    <h2><span class="hang">“</span>Can you send the files <span class="key">again</span>?”</h2>
+    <p>Eight months later. You’re digging through hard drives, old emails and three cloud accounts to find one wedding.</p>
+  </div>
+  <div class="foot">LOGO<span class="count">4/8</span></div>
+</section>
+
+<!-- 5 · 04 -->
+<section class="slide pain">
+  <div class="num">04</div>
+  <div class="copy">
+    <h2>The inquiry got <span class="key">buried</span>.</h2>
+    <p>A DM here, an email there, a note on your phone. By the time you replied, they’d booked someone else.</p>
+  </div>
+  <div class="foot">LOGO<span class="count">5/8</span></div>
+</section>
+
+<!-- 6 · 05 -->
+<section class="slide pain">
+  <div class="num">05</div>
+  <div class="copy">
+    <h2>You never <span class="key">followed up</span>.</h2>
+    <p>No thank-you, no check-in, no “ready for round two?” Happy clients forget you when you go quiet.</p>
+  </div>
+  <div class="foot">LOGO<span class="count">6/8</span></div>
+</section>
+
+<!-- 7 · The turn -->
+<section class="slide turn">
+  <h2>The work wasn’t the problem.<span class="key">Everything after it was.</span></h2>
+  <div class="list">
+    <p>Rosette puts it in one place:</p>
+    <ul>
+      <li><i>01 · 02</i><span>Private client galleries with your logo and colours</span></li>
+      <li><i>03</i><span>Cloud storage for every shoot</span></li>
+      <li><i>04 · 05</i><span>Inquiries, bookings and follow-ups next to every project</span></li>
+    </ul>
+  </div>
+  <div class="shot"><img src="gallery-frame.png" alt="A Rosette client gallery for a sample studio, Halsey Street Films, from the product tour"></div>
+  <p class="sample">Sample studio</p>
+  <div class="foot">LOGO<span class="count">7/8</span></div>
+</section>
+
+<!-- 8 · CTA -->
+<section class="slide cta wash">
+  <div class="stack">
+    <h2>Deliver the work.<span class="key">Run the business.</span></h2>
+    <p class="body">Rosette is launching soon.</p>
+    <div class="pill"><span class="ig-only">Join the waitlist, link in bio</span><span class="li-only">Join the waitlist, link in comments</span></div>
+  </div>
+  <div class="foot">LOGO<span class="count">8/8</span></div>
+</section>
+
+<template id="logo"><span class="folio-wordmark" role="img" aria-label="Rosette"><span aria-hidden="true">rosette</span><svg class="rosette-mark" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"><g fill="var(--rose)"><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(0)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(45)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(90)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(135)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(180)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(225)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(270)"/><ellipse cx="0" cy="-29" rx="12.5" ry="19" transform="rotate(315)"/></g><g fill="var(--rose)" stroke="var(--mark-line)" stroke-width="3.6"><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(22.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(67.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(112.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(157.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(202.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(247.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(292.5)"/><ellipse cx="0" cy="-15" rx="9" ry="13" transform="rotate(337.5)"/></g><rect x="-7.5" y="-7.5" width="15" height="15" transform="rotate(45)" fill="var(--cream)" stroke="var(--mark-line)" stroke-width="3.6"/></svg></span></template>
+<script>
+  // Every footer uses the one logo markup below, so it exists once.
+  const logo = document.getElementById('logo').innerHTML
+  document.querySelectorAll('.foot').forEach(f => { if (f.firstChild.nodeType === 3) f.firstChild.replaceWith(document.createRange().createContextualFragment(logo)) })
+</script>
+</body>
+</html>
