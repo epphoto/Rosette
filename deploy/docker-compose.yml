@@ -4,12 +4,13 @@
 services:
   web:
     build: ..
+    image: rosette:beta
     env_file: .env.cloud
     restart: unless-stopped
     expose: ["3000"]
 
   worker:
-    build: ..
+    image: rosette:beta # the same image as web, built once
     command: ["npm", "run", "worker"]
     env_file: .env.cloud
     restart: unless-stopped
