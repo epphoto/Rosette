@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cloud, dataDir, query, transaction, required } from './db.ts'
 import { digest, fail, json, opaque, str } from './util.ts'
+import { requireInvited } from './beta.ts'
 const scrypt=promisify(derive)
 // New workspaces start their galleries in Rosette rose until the creator picks their own colour.
 const defaultAccent='#c8324a'
@@ -18,6 +19,7 @@ export async function user(req:Request){
   if(!id)fail(401,'Sign in to open your workspace.')
   const [w]=await query('SELECT w.id,w.email,w.name,w.logo,w.accent FROM workspaces w JOIN sessions s ON s.owner=w.id WHERE s.id=? AND s.expires>?',[digest(id),Date.now()])
   if(!w)fail(401,'Your session ended. Please sign in.')
+  requireInvited(w.email) // a tester removed from the beta list loses access on their next request
   return w
 }
 async function session(owner:string){
@@ -38,6 +40,7 @@ async function supa(path:string,data:unknown,token?:string,method='POST'){
   return response.json()
 }
 async function bind(id:string,email:string,name:unknown){
+  requireInvited(email)
   await query('INSERT INTO workspaces(id,email,name,accent) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING',[id,email,str(name||'My studio',100,'business name'),defaultAccent])
 }
 async function limit(key:string){
@@ -91,6 +94,7 @@ export async function auth(req:Request,action:string,b:Record<string,any>){
     return json({message:'If that email has an account, a reset link is on its way.'})
   }
   if(action!=='signup'&&action!=='signin')fail(404,'Page unavailable.')
+  requireInvited(email)
   const password=action==='signup'?passwordValue(b.password):str(b.password,128,'password',true)
   // Preserve significant spaces when authenticating existing passwords.
   const secret=action==='signin'?b.password:password

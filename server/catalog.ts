@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sizeLabel, storageLimit } from './beta.ts'
 import { query, transaction } from './db.ts'
 import type { Row } from './db.ts'
 import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
@@ -32,7 +33,7 @@ export async function projects(req:Request,b:Row,id?:string){
     // A project with no uploaded cover falls back to a poster frame from its own footage (videos first).
     const ps=await query("SELECT p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,COUNT(a.id) AS count,(SELECT f.id FROM assets f WHERE f.project=p.id AND f.state='ready' AND f.poster<>'' ORDER BY CASE WHEN f.mime LIKE 'video/%' THEN 0 ELSE 1 END,f.created LIMIT 1) AS poster_id FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated ORDER BY p.updated DESC",['uploading',w.id])
     const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
-    return json({workspace:w,projects:ps.map(projectView),used:Number(stats.used),pending:Number(stats.pending)})
+    return json({workspace:w,projects:ps.map(projectView),used:Number(stats.used),limit:storageLimit(),pending:Number(stats.pending)})
   }
   if(!id&&req.method==='POST'){
     const id=randomUUID()
@@ -82,6 +83,14 @@ export async function ownerFile(id:string,owner:string){
   if(!a)fail(404,'File unavailable.')
   return a
 }
+// Uploads that are still in progress count too, so starting several at once can't pass the limit.
+async function withinStorageLimit(owner:string,adding:number){
+  const cap=storageLimit()
+  if(!cap)return
+  const [u]=await query('SELECT COALESCE(SUM(a.bytes+a.derivative_bytes),0) AS used FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?',[owner])
+  const left=Math.max(0,cap-Number(u.used))
+  if(adding>left)fail(409,'This file is '+sizeLabel(adding)+' and your studio has '+sizeLabel(left)+' of its '+sizeLabel(cap)+' left. Delete files you no longer need to make room.')
+}
 export async function initFile(p:Row,b:Row){
   const folder=str(b.folder,80,'folder'),fingerprint=str(b.fingerprint,256,'file fingerprint')
   if(!JSON.parse(p.folders).includes(folder))fail(400,'Choose a project folder.')
@@ -92,6 +101,7 @@ export async function initFile(p:Row,b:Row){
   const lookup=()=>query('SELECT * FROM assets WHERE project=? AND folder=? AND fingerprint=?',[p.id,folder,fingerprint])
   let [a]=await lookup()
   if(!a){
+    await withinStorageLimit(p.owner,b.bytes)
     const id=randomUUID(),key=randomUUID(),upload=await storage.begin(key)
     try{
       const rows=await query("INSERT INTO assets(id,project,filename,bytes,mime,folder,object_key,upload_id,part_size,fingerprint,state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?) ON CONFLICT(project,folder,fingerprint) DO NOTHING RETURNING *",[id,p.id,name,b.bytes,mime,folder,key,upload,storage.partSize(b.bytes),fingerprint,Date.now()])

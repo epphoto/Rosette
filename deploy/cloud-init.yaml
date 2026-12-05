@@ -1,0 +1,24 @@
+#cloud-config
+# Paste into DigitalOcean → Create Droplet → Advanced options → "Add initialization scripts (free)".
+# Ubuntu 24.04: installs Docker, opens only SSH and web ports, adds swap so the app build fits in 2 GB of memory,
+# and keeps security updates automatic. Takes about 3 minutes after the droplet starts.
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - ufw
+  - unattended-upgrades
+  - rsync
+runcmd:
+  - fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  - echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  - systemctl enable --now docker
+  - ufw default deny incoming
+  - ufw allow OpenSSH
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+  - mkdir -p /opt/rosette
+  - touch /opt/rosette/.ready

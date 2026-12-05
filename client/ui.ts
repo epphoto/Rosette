@@ -3,7 +3,7 @@ export interface Draft {message:string;featured:string;sections:{name:string;ite
 export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;items:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
-export interface Studio {workspace:Workspace;projects:Project[];used:number;pending:number}
+export interface Studio {workspace:Workspace;projects:Project[];used:number;limit:number;pending:number}
 export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[]}
 const entities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
 export const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>entities[c])

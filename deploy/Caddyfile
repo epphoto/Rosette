@@ -1,0 +1,12 @@
+# Caddy gets and renews the HTTPS certificate on its own once the DNS record points at this server.
+app.onrosette.com {
+	encode zstd gzip
+	reverse_proxy web:3000 {
+		# Stream long downloads and video seeking instead of buffering them.
+		flush_interval -1
+	}
+	# Gallery links carry private tokens, so keep request logs off.
+	log {
+		output discard
+	}
+}

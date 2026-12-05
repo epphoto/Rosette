@@ -1,0 +1,30 @@
+# Rosette private beta on one small server: the web app, the video worker and Caddy for HTTPS.
+# On the server, from this folder:  docker compose up -d --build
+# Secrets live in .env.cloud next to this file (copy .env.cloud.example; never commit it).
+services:
+  web:
+    build: ..
+    env_file: .env.cloud
+    restart: unless-stopped
+    expose: ["3000"]
+
+  worker:
+    build: ..
+    command: ["npm", "run", "worker"]
+    env_file: .env.cloud
+    restart: unless-stopped
+    # Each video is copied here while its playback version is made, so the disk must fit the biggest upload twice.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+
+volumes:
+  caddy_data:
+  caddy_config:

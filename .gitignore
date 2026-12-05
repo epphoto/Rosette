@@ -5,3 +5,4 @@ node_modules/
 .frameport/
 *.tsbuildinfo
 .DS_Store
+!deploy/.env.cloud.example

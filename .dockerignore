@@ -4,3 +4,8 @@ node_modules
 .env*
 .frameport
 *.tsbuildinfo
+marketing
+Claude outputs
+.codex
+.impeccable
+deploy/.env.cloud
