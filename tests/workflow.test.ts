@@ -107,6 +107,17 @@ test('two creator workspaces, a signed-out client, and private media lifecycle',
     assert.equal((await request(media(s,'original',rotated.token))).status,404);assert.equal((await request(download)).status,404)
     if(preview){assert.equal((await request(media(f,'preview',rotated.token))).status,404);assert.equal((await request(preview,'GET','',undefined,{Range:'bytes=0-7'})).status,404)}
   })
+  await t.test('a cover photo comes from the gallery and needs a preview frame',async()=>{
+    const cur=await get()
+    const bad=await edit('draft',{revision:cur.revision,draft:{message:'',featured:'',sections:[{name:'Photos',items:[f]}],coverFile:s}})
+    assert.equal(bad.status,400);assert.match((await bad.json()).error,/cover photo to a section/)
+    const photos={message:'',featured:'',sections:[{name:'Photos',items:[f,s]}],coverFile:s}
+    assert.equal((await edit('draft',{revision:cur.revision,draft:{...photos,coverFocus:{x:50,y:150}}})).status,400)
+    const res=await edit('publish',{revision:cur.revision,draft:{...photos,coverFocus:{x:50,y:22.25}}})
+    if(!canEncode){assert.equal(res.status,400);return} // no preview frame without the encoder
+    const live=await ok(Promise.resolve(res));assert.equal(live.draft.coverFile,s);assert.deepEqual(live.draft.coverFocus,{x:50,y:22.3})
+    const g=await ok(request('/api/gallery/'+live.token));assert.equal(g.coverFile,s);assert.deepEqual(g.coverFocus,{x:50,y:22.3})
+  })
   await t.test('sign-out, one-use password recovery, and session invalidation',async()=>{
     await ok(request('/api/auth/signout','POST',B,{}));assert.equal((await request('/api/projects','GET',B)).status,401)
     await ok(request('/api/auth/forgot','POST','',{email:'a@test.example'}))

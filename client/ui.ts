@@ -1,5 +1,5 @@
 export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;duration:number;poster:boolean;preview:boolean}
-export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[]}
+export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
 export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;items:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}

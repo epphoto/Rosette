@@ -76,7 +76,9 @@ async function purge(files:Row[]){
 // Drops a removed file from the saved draft so the builder never points at missing media.
 function withoutFile(draftJson:string,id:string){
   const d:Draft=JSON.parse(draftJson)
-  return JSON.stringify({...d,featured:d.featured===id?'':d.featured,sections:d.sections.map(s=>({...s,items:s.items.filter(x=>x!==id)}))})
+  const {coverFile,coverFocus,...rest}=d,keep=!!coverFile&&coverFile!==id
+  // Same key order as validatedDraft, so the builder's draft-vs-live comparison stays exact.
+  return JSON.stringify({...rest,featured:d.featured===id?'':d.featured,sections:d.sections.map(s=>({...s,items:s.items.filter(x=>x!==id)})),...(keep?{coverFile,...(coverFocus?{coverFocus}:{})}:{})})
 }
 export async function ownerFile(id:string,owner:string){
   const [a]=await query('SELECT a.* FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.owner=?',[id,owner])
@@ -174,7 +176,10 @@ export async function fileAction(a:Row,action:string,b:Row){
   fail(404,'Action unavailable.')
 }
 type Section={name:string,items:string[]}
-export type Draft={message:string,featured:string,sections:Section[]}
+// coverFile: a photo (or video frame) from the gallery that fills the client's banner. Left out when unset, so drafts
+// saved before it existed still match their published version.
+// coverFocus: where the banner is centred on that photo, as percentages (CSS object-position), set in the builder.
+export type Draft={message:string,featured:string,sections:Section[],coverFile?:string,coverFocus?:{x:number,y:number}}
 async function validatedDraft(project:string,b:Row):Promise<Draft>{
   if(!b||typeof b!=='object'||!Array.isArray(b.sections)||b.sections.length>60)fail(400,'Choose up to 60 sections.')
   const ids=new Set((await query("SELECT id FROM assets WHERE project=? AND state<>'uploading'",[project])).map(f=>f.id))
@@ -191,7 +196,15 @@ async function validatedDraft(project:string,b:Row):Promise<Draft>{
     const [a]=await query('SELECT mime,filename FROM assets WHERE id=? AND project=?',[featured,project])
     if(!a||!(/^video\//.test(a.mime)||/\.(mov|mp4|mxf|mkv|webm|avi|m4v|mts|m2ts)$/i.test(a.filename)))fail(400,'Choose a video for the featured film.')
   }
-  return {message:str(b.message||'',2000,'welcome message',true),featured,sections}
+  const coverFile=str(b.coverFile||'',80,'cover photo',true)
+  if(coverFile){
+    if(!seen.has(coverFile))fail(400,'Add the cover photo to a section.')
+    const [a]=await query("SELECT poster FROM assets WHERE id=? AND project=?",[coverFile,project])
+    if(!a?.poster)fail(400,'Choose a photo or video with a preview for the cover.')
+  }
+  const pct=(v:unknown)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>100)fail(400,'Set the cover position between 0 and 100.');return Math.round((v as number)*10)/10}
+  const coverFocus=coverFile&&b.coverFocus!=null?{x:pct(b.coverFocus.x),y:pct(b.coverFocus.y)}:null
+  return {message:str(b.message||'',2000,'welcome message',true),featured,sections,...(coverFile?{coverFile,...(coverFocus?{coverFocus}:{})}:{})}
 }
 export async function editorial(p:Row,action:string,b:Row){
   if(action==='folder'){

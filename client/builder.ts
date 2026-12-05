@@ -15,14 +15,59 @@ export function builder(root:HTMLElement,p:Detail){
   const sectionControls=(i:number)=>'<span class="order-controls"><button class="icon" data-i="'+i+'" data-do="up" aria-label="Move section '+esc(draft.sections[i].name)+' up" '+(i===0?'disabled':'')+'>'+icon('up',15)+'</button><button class="icon" data-i="'+i+'" data-do="down" aria-label="Move section '+esc(draft.sections[i].name)+' down" '+(i===draft.sections.length-1?'disabled':'')+'>'+icon('down',15)+'</button><button class="icon" data-i="'+i+'" data-do="remove" aria-label="Remove section '+esc(draft.sections[i].name)+'">'+icon('close',15)+'</button></span>'
   // One tile per item: the poster frame is the item. Controls sit on the tile; arrows and "Move to" are the keyboard path for drag.
   function tile(id:string,i:number,j:number){
-    const f=file(id),len=draft.sections[i].items.length,featured=draft.featured===id,name=esc(f?.name||'Missing file')
-    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(featured?'<span class="tile-badge">Featured film</span>':'')+'</div>'+
+    const f=file(id),len=draft.sections[i].items.length,featured=draft.featured===id,cover=draft.coverFile===id,name=esc(f?.name||'Missing file')
+    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(featured||cover?'<span class="tile-badge">'+(featured&&cover?'Featured · Cover':featured?'Featured film':'Cover')+'</span>':'')+'</div>'+
       '<div class="tile-meta"><b title="'+name+'">'+name+'</b><span class="tile-tools">'+
       (isVideo(f)?'<button class="icon" data-feature="'+esc(id)+'" aria-pressed="'+featured+'" aria-label="'+(featured?'Featured film. Click to unset':'Make '+name+' the featured film')+'" title="'+(featured?'Featured film':'Make featured film')+'">'+icon('flag',14)+'</button>':'')+
+      (f?.poster?'<button class="icon" data-cover="'+esc(id)+'" aria-pressed="'+cover+'" aria-label="'+(cover?'Cover photo. Click to unset':'Use '+name+' as the cover photo')+'" title="'+(cover?'Cover photo':'Use as cover')+'">'+icon('image',14)+'</button>':'')+
       '<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="up" aria-label="Move '+name+' earlier" title="Move earlier" '+(j===0?'disabled':'')+'>'+icon('left',14)+'</button><button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="down" aria-label="Move '+name+' later" title="Move later" '+(j===len-1?'disabled':'')+'>'+icon('right',14)+'</button>'+
       (draft.sections.length>1?'<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="moveto" aria-label="Move '+name+' to another section" title="Move to section">'+icon('move',14)+'</button>':'')+
       '<button class="icon" data-i="'+i+'" data-j="'+j+'" data-do="remove" aria-label="Remove '+name+' from the gallery" title="Remove">'+icon('close',14)+'</button></span></div></li>'
   }
+  // Cover position: the whole photo, with the part the banner shows left bright. Drag the frame (or use the arrow keys)
+  // to choose what clients see. The banner is about twice as wide as it is tall, so only one direction ever moves.
+  const BANNER=2
+  function coverAxis(f:Asset){const r=(f.width||4)/(f.height||3);return r<BANNER?{axis:'y' as const,size:r/BANNER}:{axis:'x' as const,size:BANNER/r}}
+  function coverPosition(){
+    const f=draft.coverFile?file(draft.coverFile):undefined
+    if(!f?.poster)return ''
+    const {axis,size}=coverAxis(f),pos=draft.coverFocus?.[axis]??50
+    if(size>=0.98)return ''
+    return '<div class="cover-position"><span class="cover-position-label" id="cover-position-label">Cover position</span><div class="cover-frame" style="aspect-ratio:'+(f.width||4)+' / '+(f.height||3)+';width:min(100%,420px,'+Math.round(320*(f.width||4)/(f.height||3))+'px)" data-cover-frame><img src="'+mediaPath(f.id,'poster')+'" alt="" draggable="false"><div class="cover-crop" data-axis="'+axis+'" role="slider" tabindex="0" aria-labelledby="cover-position-label" aria-orientation="'+(axis==='y'?'vertical':'horizontal')+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pos+'" aria-valuetext="'+coverText(axis,pos)+'" style="'+cropStyle(axis,size,pos)+'"></div></div><small>Drag the bright frame to choose what shows in the banner. Phones show a taller slice around the same spot.</small></div>'
+  }
+  function cropStyle(axis:'x'|'y',size:number,pos:number){const start=(1-size)*pos;return axis==='y'?'top:'+start+'%;height:'+size*100+'%;left:0;right:0':'left:'+start+'%;width:'+size*100+'%;top:0;bottom:0'}
+  function coverText(axis:'x'|'y',pos:number){const p=Math.round(pos);return p<=5?(axis==='y'?'Top':'Left'):p>=95?(axis==='y'?'Bottom':'Right'):p>=45&&p<=55?'Centre':(axis==='y'?(p<50?'Upper part':'Lower part'):(p<50?'Left side':'Right side'))+' ('+p+'%)'}
+  function setCover(pos:number,save:boolean){
+    const f=draft.coverFile?file(draft.coverFile):undefined,crop=root.querySelector<HTMLElement>('.cover-crop')
+    if(!f||!crop)return
+    const {axis,size}=coverAxis(f),v=Math.round(Math.min(100,Math.max(0,pos))*10)/10
+    draft.coverFocus={x:axis==='x'?v:50,y:axis==='y'?v:50}
+    crop.setAttribute('style',cropStyle(axis,size,v));crop.setAttribute('aria-valuenow',String(v));crop.setAttribute('aria-valuetext',coverText(axis,v))
+    if(save)mark()
+  }
+  root.addEventListener('pointerdown',e=>{
+    const frame=(e.target as Element).closest<HTMLElement>('[data-cover-frame]'),f=draft.coverFile?file(draft.coverFile):undefined
+    if(!frame||!f||e.button!==0)return
+    e.preventDefault()
+    const {axis,size}=coverAxis(f),crop=frame.querySelector<HTMLElement>('.cover-crop')!
+    // Grab the frame where it was pressed (or centre it on the press point, outside it), then follow the pointer.
+    const box=frame.getBoundingClientRect(),at=(ev:PointerEvent)=>axis==='y'?(ev.clientY-box.top)/box.height:(ev.clientX-box.left)/box.width
+    const pos0=draft.coverFocus?.[axis]??50,start0=(1-size)*pos0/100
+    const grab=e.target===crop?at(e)-start0:size/2
+    const move=(ev:PointerEvent)=>setCover((at(ev)-grab)/(1-size)*100,false)
+    move(e);crop.focus({preventScroll:true});frame.classList.add('dragging');frame.setPointerCapture(e.pointerId)
+    frame.addEventListener('pointermove',move)
+    frame.addEventListener('pointerup',()=>{frame.removeEventListener('pointermove',move);frame.classList.remove('dragging');mark();announce('Cover position: '+(crop.getAttribute('aria-valuetext')||''))},{once:true})
+  })
+  root.addEventListener('keydown',e=>{
+    const crop=(e.target as Element).closest?.('.cover-crop') as HTMLElement|null
+    if(!crop)return
+    const axis=crop.dataset.axis as 'x'|'y',step=e.shiftKey?10:2,now=draft.coverFocus?.[axis]??50
+    const back=axis==='y'?'ArrowUp':'ArrowLeft',fwd=axis==='y'?'ArrowDown':'ArrowRight'
+    const next=e.key===back?now-step:e.key===fwd?now+step:e.key==='Home'?0:e.key==='End'?100:null
+    if(next===null)return
+    e.preventDefault();setCover(next,true)
+  })
   function liveState(){
     if(!p.published)return {cls:'',text:'Private draft',note:'Only you can see this gallery until you publish it.'}
     if(!dirty&&same(p.live,draft))return {cls:'live',text:'Live · up to date',note:'Your client sees exactly this version.'}
@@ -34,7 +79,7 @@ export function builder(root:HTMLElement,p:Detail){
   function render(){
     const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
     const st=liveState(),blocked=!itemCount()||upToDate(),label=p.published?'Publish changes':'Publish gallery'
-    root.innerHTML='<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label><p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p></div>'+
+    root.innerHTML='<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label><p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p><p class="feature-hint">'+icon('image',14)+' '+(draft.coverFile&&file(draft.coverFile)?'Cover photo: <b>'+esc(file(draft.coverFile)?.name)+'</b>. It fills the banner at the top of the gallery.':'Pick a cover photo with the picture button on any tile. It fills the banner at the top of the gallery.')+'</p>'+coverPosition()+'</div>'+
       '<div class="section-title"><h2>Sections</h2><button class="plain" data-do="section">'+icon('plus',15)+'Add section</button></div>'+
       draft.sections.map((s,i)=>'<div class="builder-section"><div class="section-row"><label class="section-name-wrap">'+icon('edit',14)+'<input class="section-name" aria-label="Name of section '+(i+1)+' of '+draft.sections.length+'" maxlength="80" data-name="'+i+'" value="'+esc(s.name)+'"></label><span class="subtle">'+s.items.length+'</span>'+sectionControls(i)+'</div>'+
         '<ul class="tile-grid" data-list="'+i+'">'+s.items.map((id,j)=>tile(id,i,j)).join('')+'<li class="tile tile-add"><button class="add-file" data-pick="'+i+'" '+(available.length?'':'disabled')+'>'+icon('plus',18)+'<span>'+(available.length?'Add files':'All files added')+'</span></button></li></ul></div>').join('')+'</section>'+
@@ -155,6 +200,8 @@ export function builder(root:HTMLElement,p:Detail){
     const pickBtn=t.closest<HTMLButtonElement>('[data-pick]');if(pickBtn){pick(Number(pickBtn.dataset.pick));return}
     const feat=t.closest<HTMLButtonElement>('[data-feature]')
     if(feat){const id=feat.dataset.feature!;draft.featured=draft.featured===id?'':id;focusAfter='[data-feature="'+CSS.escape(id)+'"]';mark();render();announce(draft.featured?'Featured film set':'Featured film cleared');return}
+    const cov=t.closest<HTMLButtonElement>('[data-cover]')
+    if(cov){const id=cov.dataset.cover!;delete draft.coverFocus;if(draft.coverFile===id)delete draft.coverFile;else draft.coverFile=id;focusAfter='[data-cover="'+CSS.escape(id)+'"]';mark();render();announce(draft.coverFile?'Cover photo set':'Cover photo cleared');return}
     const b=t.closest<HTMLElement>('[data-do]');if(!b||busy)return
     const action=b.dataset.do!,i=Number(b.dataset.i),j=b.dataset.j===undefined?undefined:Number(b.dataset.j)
     if(action==='copy'){void copyLink(location.origin+'/g/'+p.token);return}
@@ -171,9 +218,11 @@ export function builder(root:HTMLElement,p:Detail){
       // Remember the featured film whether a single tile or a whole section held it.
       const featured=draft.featured,heldFeatured=j===undefined?removed.items.includes(featured):removed===featured
       if(!draft.sections.some(s=>s.items.includes(draft.featured)))draft.featured=''
+      const coverFile=draft.coverFile,coverFocus=draft.coverFocus,heldCover=!!coverFile&&(j===undefined?removed.items.includes(coverFile):removed===coverFile)
+      if(heldCover){delete draft.coverFile;delete draft.coverFocus}
       focusAfter=j===undefined?'[data-do="section"]':list.length>idx?'[data-do="remove"][data-i="'+i+'"][data-j="'+idx+'"]':'[data-pick="'+i+'"]'
       mark();render()
-      const undo=()=>{(list as any[]).splice(idx,0,removed);if(heldFeatured)draft.featured=featured;lastUndo=null;mark();render();announce('Restored')}
+      const undo=()=>{(list as any[]).splice(idx,0,removed);if(heldFeatured)draft.featured=featured;if(heldCover){draft.coverFile=coverFile;if(coverFocus)draft.coverFocus=coverFocus};lastUndo=null;mark();render();announce('Restored')}
       lastUndo=undo
       notify(j===undefined?'Section “'+removed.name+'” removed':'Removed from gallery',{label:'Undo',run:undo})
       return
