@@ -55,5 +55,6 @@ export async function galleryIntro(root: HTMLElement) {
   tl.from(root.querySelector('.gallery-hero h1'), { opacity: 0, y: 36, duration: 0.8 })
     .from(root.querySelector('.gallery-hero > div > span'), { opacity: 0, y: 10, duration: 0.5 }, '-=0.5')
     .from(root.querySelectorAll('.welcome, .featured'), { opacity: 0, y: 24, duration: 0.6, stagger: 0.1 }, '-=0.4')
-    .from(root.querySelectorAll('.clip-card'), { opacity: 0, y: 28, duration: 0.5, stagger: 0.08 }, '-=0.3')
+    // Only the first screenful rises in; later photos are already there when the client scrolls to them.
+    .from([...root.querySelectorAll('.tile')].slice(0, 9), { opacity: 0, y: 28, duration: 0.6, stagger: 0.06 }, '-=0.3')
 }

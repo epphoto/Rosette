@@ -990,6 +990,28 @@ label:has([aria-invalid=true]) .field-hint{display:none}
 .clip-meta small{font-size:.78rem}
 .download-small{border:1px solid var(--line-2);border-radius:50%;color:var(--ink)}
 .client-gallery .download-small:hover,.client-gallery .secondary:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+/* Client gallery files: a masonry wall. Each frame keeps its own shape and the photographs carry the page. */
+.gallery-tools{border:0;padding:0;margin:0 0 30px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.section-pills{display:flex;flex-wrap:wrap;gap:8px}
+.section-pills button{min-height:38px;padding:7px 16px;border:1px solid var(--line-2);border-radius:999px;font-size:.86rem;font-weight:500;color:var(--muted)}
+.section-pills button:hover{color:var(--ink);background:var(--hover)}
+.section-pills button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.gallery-files .client-section{margin:0 0 clamp(40px,5vw,72px)}
+.masonry,.masonry-col{display:grid;gap:clamp(16px,2.2vw,32px)}
+.masonry{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));align-items:start}
+.tile{position:relative;margin:0;border-radius:14px;overflow:hidden;background:var(--raised);box-shadow:0 1px 2px #2a10150f,0 12px 28px -18px #2a101540}
+.tile-open{display:block;width:100%;height:100%;padding:0;border:0;border-radius:inherit;cursor:zoom-in;position:relative}
+.is-video .tile-open{cursor:pointer}
+.tile-open>img{display:block;width:100%;height:100%;object-fit:cover}
+.tile-open:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.tile-pending{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+.tile .download-small{position:absolute;right:12px;bottom:12px;width:40px;height:40px;border:0;background:#fffffff0;color:var(--ink);box-shadow:0 4px 14px -4px #0000004d;opacity:0;translate:0 6px;transition:opacity 200ms var(--ease),translate 200ms var(--ease),background 200ms var(--ease)}
+.tile:hover .download-small,.tile:focus-within .download-small{opacity:1;translate:0 0}
+.client-gallery .tile .download-small:hover{background:#fff;color:var(--accent)}
+.tile.is-video .duration{right:auto;left:12px;bottom:12px}
+@media (hover:none){.tile .download-small{opacity:1;translate:0 0}}
+@media (prefers-reduced-motion:no-preference){.tile-open>img{transition:scale 600ms var(--ease)}.tile:hover .tile-open>img{scale:1.03}}
+@media (max-width:620px){.gallery-tools{align-items:stretch}.masonry,.masonry-col{gap:10px}.tile{border-radius:10px}.tile .download-small{right:8px;bottom:8px;width:36px;height:36px}.tile .play-dot{width:38px;height:38px}}
 .gallery-foot{padding:30px;text-align:center;font-size:.84rem;color:var(--dim);border-top:1px solid var(--line)}
 .media-pending{display:grid;min-height:180px;gap:9px;place-content:center;justify-items:center;color:var(--muted);font-size:.86rem;font-weight:500}
 

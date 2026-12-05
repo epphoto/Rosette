@@ -22,15 +22,17 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   const get=(id:string)=>g.files.find(a=>a.id===id)
   const feature=get(g.featured)
   const player=(f:Asset,preload='metadata')=>!f.preview?'<div class="media-pending">'+icon(f.state==='failed'?'film':'clock',24)+'<span>'+((f.state==='failed')?'Preview unavailable':f.state==='processing'?'Preparing preview':'Original file')+'</span></div>':f.mime.startsWith('image/')||/\.(png|webp|jpe?g|heic|avif)$/i.test(f.name)?'<img class="full-media" src="'+esc(url(f,'preview'))+'" alt="'+esc(f.name)+'">':'<video class="full-media" controls playsinline preload="'+preload+'" '+(f.poster?'poster="'+esc(url(f,'poster'))+'"':'')+' src="'+esc(url(f,'preview'))+'"></video>'
+  // Search earns its place only on big deliveries; a photo set of a few dozen is browsed, not searched.
+  const many=g.files.length>30
   const download=(f:Asset,compact=false)=>g.downloads?'<a class="'+(compact?'download-small':'secondary')+'" href="'+esc(url(f,'original'))+'" download="'+esc(f.name)+'" '+(compact?'aria-label="Download original '+esc(f.name)+'"':'')+'>'+icon('download',17)+(compact?'':'Download original')+'</a>':''
   root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?'Client-view preview':'Sample client gallery')+'</span>'+(project?'<a href="/#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/">Rosette home</a><a href="/#signup">Create your workspace</a></span>')+'</div>':'')+
     '<header class="client-header">'+(g.workspace.logo?'<img src="'+esc(g.workspace.logo)+'" alt="">':'<span class="client-monogram">'+esc(initials(g.workspace.name))+'</span>')+'<b>'+esc(g.workspace.name)+'</b><button class="gallery-index-link" type="button">Browse files '+icon('grid',15)+'</button></header><main class="gallery-main"><section class="gallery-hero '+(g.cover?'has-cover':'')+'">'+(g.cover?'<img alt="" src="'+esc(g.cover)+'">':'')+'<div><h1>'+esc(g.title)+'</h1><span>'+esc(g.workspace.name)+(g.date?' · '+dateText(g.date):'')+'</span></div></section>'+
     (g.message?'<p class="welcome">'+esc(g.message)+'</p>':'')+(feature?'<section class="featured"><div class="section-title"><h2>Featured film</h2>'+download(feature)+'</div><div class="feature-frame '+(feature.height>feature.width?'portrait':'')+'">'+player(feature)+'</div><p>'+esc(feature.name)+'</p></section>':'')+
-    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+'<section><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span></div><div class="gallery-tools"><div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div><select id="sectionfilter" aria-label="Filter by section"><option value="">All sections</option>'+g.sections.map((s,i)=>'<option value="'+i+'">'+esc(s.name)+'</option>').join('')+'</select></div><div id="gallery-files"></div></section></main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
+    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span></div>'+(many||g.sections.length>1?'<div class="gallery-tools">'+(g.sections.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+g.sections.map((s,i)=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div>':'')+'<div id="gallery-files"></div></section></main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
   root.querySelector('.gallery-index-link')?.addEventListener('click',()=>{
-    const search=root.querySelector<HTMLInputElement>('#clipsearch')!
-    search.focus({preventScroll:true})
-    search.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+    const target=root.querySelector<HTMLElement>('#clipsearch')||root.querySelector<HTMLElement>('#gallery-index')!
+    if(target.tagName==='INPUT')target.focus({preventScroll:true})
+    target.scrollIntoView({block:target.tagName==='INPUT'?'center':'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
   })
   root.querySelector('[data-refresh]')?.addEventListener('click',()=>location.reload())
   // A browser may reuse the final redirected URL for a later range request.
@@ -50,16 +52,31 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
     })
   }
   root.querySelectorAll('video').forEach(renew)
-  const list=root.querySelector<HTMLElement>('#gallery-files')!,search=root.querySelector<HTMLInputElement>('#clipsearch')!,filter=root.querySelector<HTMLSelectElement>('#sectionfilter')!
+  const list=root.querySelector<HTMLElement>('#gallery-files')!,search=root.querySelector<HTMLInputElement>('#clipsearch'),pills=root.querySelector<HTMLElement>('.section-pills')
+  let only=''
+  // Photos keep their own shape: each tile takes the frame's aspect ratio, so nothing is cropped and the page doesn't jump as images load.
+  const tile=(f:Asset)=>{
+    const w=f.width||4,h=f.height||3,video=!isImage(f)&&f.mime.startsWith('video')
+    return '<figure class="tile'+(video?' is-video':'')+'" style="aspect-ratio:'+w+' / '+h+'"><button class="tile-open" data-play="'+esc(f.id)+'" aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img loading="lazy" decoding="async" src="'+esc(url(f,'poster'))+'" width="'+w+'" height="'+h+'" alt="">':'<span class="tile-pending">'+icon(f.state==='failed'?'film':f.state==='processing'?'clock':'file',26)+'</span>')+(video&&f.preview?'<span class="play-dot">'+icon('play',16)+'</span>':'')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button>'+download(f,true)+'</figure>'
+  }
+  const columns=()=>list.clientWidth>=860?3:2
+  let shown=0
+  new ResizeObserver(()=>{if(columns()!==shown)render()}).observe(list)
   function render(){
-    const term=search.value.toLowerCase()
+    shown=columns()
+    const term=(search?.value||'').toLowerCase()
     list.innerHTML=g.sections.map((s,i)=>{
-      if(filter.value!==''&&Number(filter.value)!==i)return ''
+      if(only!==''&&Number(only)!==i)return ''
       const files=s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term))
-      return files.length?'<div class="client-section"><h3>'+esc(s.name)+'</h3><div class="clip-grid">'+files.map(f=>'<article class="clip-card '+(f.height>f.width?'vertical':'')+'"><button class="clip-thumb" data-play="'+esc(f.id)+'" aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img loading="lazy" src="'+esc(url(f,'poster'))+'" alt="">':icon('file',32))+(f.preview&&!isImage(f)?'<span class="play-dot">'+icon('play',16)+'</span>':'')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button><div class="clip-meta"><div><b>'+esc(f.name)+'</b><small>'+(isImage(f)?'Photo':!f.mime.startsWith('video')?'File':f.height>f.width?'Vertical clip':'Film')+(f.bytes?' · '+bytes(f.bytes):'')+'</small></div>'+download(f,true)+'</div></article>').join('')+'</div></div>':''
+      // Left to right in the photographer's order, each photo dropping into the shortest column, so the columns end level.
+      const n=columns(),cols:Asset[][]=Array.from({length:n},()=>[]),depth=Array(n).fill(0)
+      for(const f of files){const c=depth.indexOf(Math.min(...depth));cols[c].push(f);depth[c]+=(f.height||3)/(f.width||4)}
+      return files.length?'<div class="client-section">'+(g.sections.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry" style="--cols:'+n+'">'+cols.map(c=>'<div class="masonry-col">'+c.map(tile).join('')+'</div>').join('')+'</div></div>':''
     }).join('')||'<p class="quiet">No matching files.</p>'
   }
-  search.oninput=render;filter.onchange=render;render()
+  if(search)search.oninput=render
+  pills?.addEventListener('click',e=>{const b=(e.target as Element).closest<HTMLButtonElement>('[data-section]');if(!b)return;only=b.dataset.section!;pills.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render()})
+  render()
   void galleryIntro(root)
   list.onclick=e=>{const b=(e.target as Element).closest<HTMLElement>('[data-play]');if(!b)return;const f=get(b.dataset.play!)!;const d=dialog(f.name,'<div class="modal-player">'+player(f)+'</div><div class="dialog-actions">'+download(f)+'</div>');d.querySelectorAll('video').forEach(renew);d.addEventListener('close',()=>{d.querySelector('video')?.pause()})}
 }
