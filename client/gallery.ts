@@ -11,10 +11,13 @@ const sampleFiles=[
   {id:'photo-road',name:'Big Sur — 014.jpg',bytes:0,mime:'image/jpeg',width:1280,height:720,duration:0},
   {id:'photo-cliffs',name:'Big Sur — 027.jpg',bytes:0,mime:'image/jpeg',width:720,height:1280,duration:0}
 ].map(a=>({...a,state:'ready',poster:true,preview:true,folder:''}))
+// The sample gallery at /g/sample is off until there are real photos for it. Turn this back on and restore
+// the links (home page, sign-in panel, empty studio) when it returns.
+const SAMPLE_GALLERY=false
 const sample={title:'Pacific Coast Run',date:'',cover:'/coast.jpg',workspace:{name:'Westward Studio',logo:'',accent:'#9a5b13',id:'',email:''},downloads:true,
   message:'Thank you for a beautiful day on the coast. Your film, the vertical cut and the photo set are ready to watch and download.',featured:'film',sections:[{name:'Highlight Film',items:['film']},{name:'Social Clips',items:['vertical']},{name:'Photo Set',items:['photo-coast','photo-road','photo-cliffs']}],files:sampleFiles}
 export async function galleryView(root:HTMLElement,token:string,project=''){
-  const demo=token==='sample',g:Gallery=demo?sample:await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))
+  const demo=SAMPLE_GALLERY&&token==='sample',g:Gallery=demo?sample:await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))
   const url=(f:Asset,kind:string)=>demo?'/sample/'+f.id+(kind==='poster'||f.mime.startsWith('image/')?'.jpg':'.mp4'):mediaPath(f.id,kind,project?'':token)
   const get=(id:string)=>g.files.find(a=>a.id===id)
   const feature=get(g.featured)

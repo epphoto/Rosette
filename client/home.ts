@@ -3,7 +3,6 @@ import { Frame, STEP_KEYS, STEP_MS, applyStudio, sampleStudio, screenHtml } from
 import type { SampleStudio } from './previews.ts'
 
 const SIGNUP = 'Create your workspace'
-const SAMPLE = 'Watch the sample gallery'
 // The honest answer to "what does it cost to try?" (owner-confirmed).
 const FREE = 'Free to start · No card needed'
 
@@ -59,7 +58,7 @@ export function homeView(root: HTMLElement) {
           <div class="sg-copy">
             <h1 id="home-title">Store the shoot.<br>Deliver the gallery.<br><em>Keep the client.</em></h1>
             <p class="sg-lede">Rosette is the private workspace for videographers and photographers: cloud storage for every shoot, client galleries branded as you, and simple client tracking, all in one place.</p>
-            <div class="home-actions"><a class="primary big" href="#signup">${SIGNUP} ${icon('arrow',16)}</a><a class="secondary big" href="/g/sample">${icon('play',14)}${SAMPLE}</a></div>
+            <div class="home-actions"><a class="primary big" href="#signup">${SIGNUP} ${icon('arrow',16)}</a></div>
             <p class="free-line">${FREE}</p>
           </div>
 
@@ -112,7 +111,7 @@ export function homeView(root: HTMLElement) {
           <div class="sg-copy">
             <h2 id="cta-title">Make the delivery<br>as good as <em>the work.</em></h2>
             <p class="sg-lede">Set up your workspace in a minute, then upload your first shoot.</p>
-            <div class="home-actions"><a class="primary big" href="#signup">${SIGNUP} ${icon('arrow',16)}</a><a class="secondary big" href="/g/sample">${icon('play',14)}${SAMPLE}</a></div>
+            <div class="home-actions"><a class="primary big" href="#signup">${SIGNUP} ${icon('arrow',16)}</a></div>
             <p class="free-line">${FREE}</p>
           </div>
         </section>
@@ -122,7 +121,7 @@ export function homeView(root: HTMLElement) {
         </section>
       </main>
 
-      <footer class="home-foot">${brand()}<span>Built for the people behind the lens.</span><nav aria-label="Footer"><a href="/g/sample">Sample gallery</a><a href="#signin">Sign in</a></nav></footer>
+      <footer class="home-foot">${brand()}<span>Built for the people behind the lens.</span><nav aria-label="Footer"><a href="#signin">Sign in</a></nav></footer>
     </div>`
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')

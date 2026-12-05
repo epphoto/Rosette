@@ -155,7 +155,7 @@ function overview(root:HTMLElement,s:Studio){
       '<section class="ov-recent'+land(3)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
         (all>3?'<div class="filter-row"><div class="searchbox">'+icon('search')+'<input type="search" placeholder="Search project or client…" aria-label="Search project or client"></div></div>':'')+
         '<div id="project-list"></div></section>'
-    :'<div class="first-project'+land(0)+'"><div class="empty-project"><div class="empty-art">'+icon('folder',37)+'</div><h2>Your first project starts here</h2><p>Create a project to upload footage, organize edits, and deliver a client gallery.</p><button class="primary" data-create>'+icon('plus',16)+'Create your first project</button></div><a class="sample-tile" href="/g/sample"><img src="/sample/film.jpg" alt=""><div><span>'+icon('play',15)+'Sample gallery</span><h3>Pacific Coast Run</h3></div></a></div>')+
+    :'<div class="first-project'+land(0)+'"><div class="empty-project"><div class="empty-art">'+icon('folder',37)+'</div><h2>Your first project starts here</h2><p>Create a project to upload footage, organize edits, and deliver a client gallery.</p><button class="primary" data-create>'+icon('plus',16)+'Create your first project</button></div></div>')+
   '</div>'
   const output=root.querySelector<HTMLElement>('#project-list')
   const render=(term='')=>{
