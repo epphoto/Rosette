@@ -103,7 +103,9 @@ export async function crm(req: Request, parts: string[], w: Row): Promise<Respon
 
   if (resource === 'overview' && method === 'GET') return overview(w, url)
   if (resource === 'booked' && method === 'GET') return bookedSince(w, url)
-  if (resource === 'stats' && method === 'GET') return stats(w)
+  if (resource === 'stats' && method === 'GET') return stats(w, periodDays(url))
+  if (resource === 'analytics' && method === 'GET') return analytics(w, periodDays(url))
+  if (resource === 'calendar' && method === 'GET') return calendar(w, url)
   if (resource === 'overview-widgets' && method === 'POST') return saveWidgets(w, b)
   if (resource === 'markers') {
     if (!id && method === 'GET') return json({ markers: (await query('SELECT id,day,label FROM markers WHERE owner=? ORDER BY day,created LIMIT 200', [w.id])).map(m => ({ id: m.id, date: m.day, label: m.label })) })
@@ -431,11 +433,19 @@ async function overview(w: Row, url: URL) {
 // ---------- overview metrics ----------
 export const overviewWidgets = ['revenue', 'completed', 'conversion', 'average', 'chart'] as const
 const STATS_DAYS = 30, DAY_MS = 86_400_000
+export const periods = [30, 90, 365] as const
+function periodDays(url: URL) {
+  const v = url.searchParams.get('days')
+  if (v === null) return STATS_DAYS
+  const n = Number(v)
+  if (!(periods as readonly number[]).includes(n)) fail(400, 'Choose 30, 90 or 365 days.')
+  return n
+}
 
-// The last 30 days against the 30 before them. Money is reported in the currency
+// The last N days (30 by default) against the N before them. Money is reported in the currency
 // with the most booked value, since different currencies can't be added together.
-async function stats(w: Row) {
-  const now = Date.now(), cut = now - STATS_DAYS * DAY_MS, since = now - 2 * STATS_DAYS * DAY_MS
+async function stats(w: Row, days = STATS_DAYS) {
+  const now = Date.now(), cut = now - days * DAY_MS, since = now - 2 * days * DAY_MS
   const [booked, inquiries, delivered, [prefs]] = await Promise.all([
     query("SELECT booked_at,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
     query('SELECT created,stage FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
@@ -460,7 +470,68 @@ async function stats(w: Row) {
   }
   let widgets: string[] | null = null
   try { const v = JSON.parse(prefs?.overview_widgets || 'null'); if (Array.isArray(v)) widgets = v.filter(x => (overviewWidgets as readonly string[]).includes(x)) } catch { }
-  return json({ days: STATS_DAYS, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? [...overviewWidgets] })
+  return json({ days, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? [...overviewWidgets] })
+}
+
+// Analytics: where the work comes from and where it goes, for inquiries that arrived in the last N days.
+// Money is counted in the main currency (the one with the most booked value), like the overview tiles.
+async function analytics(w: Row, days: number) {
+  const since = Date.now() - days * DAY_MS
+  const [cohort, booked, open] = await Promise.all([
+    query('SELECT stage,source,lost_reason FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
+    query("SELECT service,source,value_cents,currency,created,booked_at FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
+    query("SELECT stage,value_cents,currency FROM opportunities WHERE owner=? AND stage IN ('new','conversation','proposal')", [w.id]),
+  ])
+  const byCurrency = new Map<string, number>()
+  for (const r of booked) byCurrency.set(r.currency, (byCurrency.get(r.currency) || 0) + Number(r.value_cents))
+  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] || open[0]?.currency || 'USD'
+  const money = (rows: Row[]) => rows.filter(r => r.currency === currency).reduce((n, r) => n + Number(r.value_cents), 0)
+  const group = <T,>(rows: Row[], key: (r: Row) => string, make: (k: string, rows: Row[]) => T) => {
+    const m = new Map<string, Row[]>()
+    for (const r of rows) { const k = key(r); m.set(k, [...(m.get(k) || []), r]) }
+    return [...m].map(([k, rs]) => make(k, rs))
+  }
+  const label = (v: unknown) => String(v || '').trim()
+  const sources = group(cohort, r => label(r.source), (name, rs) => ({ name, inquiries: rs.length, booked: rs.filter(r => r.stage === 'booked').length }))
+  const sourceValue = new Map(group(booked, r => label(r.source), (k, rs) => [k, money(rs)] as const))
+  const speed = booked.filter(r => Number(r.booked_at) >= Number(r.created)).map(r => (Number(r.booked_at) - Number(r.created)) / DAY_MS)
+  return json({
+    days, currency,
+    funnel: {
+      inquiries: cohort.length,
+      open: cohort.filter(r => ['new', 'conversation', 'proposal'].includes(r.stage)).length,
+      booked: cohort.filter(r => r.stage === 'booked').length,
+      lost: cohort.filter(r => r.stage === 'lost').length,
+    },
+    pipeline: (['new', 'conversation', 'proposal'] as const).map(stage => { const rs = open.filter(r => r.stage === stage); return { stage, count: rs.length, value: money(rs) } }),
+    sources: sources.map(s => ({ ...s, value: sourceValue.get(s.name) || 0 })).sort((a, b) => b.inquiries - a.inquiries || b.value - a.value),
+    services: group(booked, r => label(r.service), (name, rs) => ({ name, count: rs.length, value: money(rs) })).sort((a, b) => b.value - a.value || b.count - a.count),
+    lostReasons: group(cohort.filter(r => r.stage === 'lost'), r => label(r.lost_reason), (name, rs) => ({ name, count: rs.length })).sort((a, b) => b.count - a.count),
+    daysToBook: speed.length ? Math.round(speed.reduce((a, b) => a + b, 0) / speed.length * 10) / 10 : null,
+  })
+}
+
+// Everything with a date between two days: shoots, follow-ups, project dates and gallery closing dates.
+const CALENDAR_MAX_DAYS = 62
+async function calendar(w: Row, url: URL) {
+  const from = day(url.searchParams.get('from'), 'start date', false), to = day(url.searchParams.get('to'), 'end date', false)
+  if (to < from || (Date.parse(to) - Date.parse(from)) / DAY_MS > CALENDAR_MAX_DAYS) fail(400, 'Choose a range of up to ' + CALENDAR_MAX_DAYS + ' days.')
+  const [shoots, followups, projects] = await Promise.all([
+    query(opportunitySelect + " WHERE o.owner=? AND o.stage<>'lost' AND o.shoot_date>=? AND o.shoot_date<=? ORDER BY o.shoot_date,o.title", [w.id, from, to]),
+    query(followupSelect + ' WHERE f.owner=? AND f.done_at IS NULL AND f.due>=? AND f.due<=? ORDER BY f.due,f.created', [w.id, from, to]),
+    query('SELECT p.id,p.title,p.client,p.date,(p.live IS NOT NULL) AS published,p.expires_day,o.id AS job FROM projects p LEFT JOIN opportunities o ON o.project=p.id WHERE p.owner=? AND ((p.date>=? AND p.date<=?) OR (p.expires_day>=? AND p.expires_day<=?)) ORDER BY p.date', [w.id, from, to, from, to]),
+  ])
+  const events: Row[] = []
+  for (const o of shoots) events.push({ kind: 'shoot', date: o.shoot_date, title: o.title, detail: o.client_name, stage: o.stage, href: '#crm/job/' + o.id })
+  for (const f of followups) events.push({ kind: 'followup', date: f.due, title: f.action, detail: f.client_name + (f.opportunity_title ? ' · ' + f.opportunity_title : ''), href: f.opportunity ? '#crm/job/' + f.opportunity : '#crm/client/' + f.client })
+  for (const p of projects) {
+    // A booked job's project shares its shoot date; show the shoot once.
+    if (p.date >= from && p.date <= to && !(p.job && shoots.some(o => o.id === p.job && o.shoot_date === p.date))) events.push({ kind: 'project', date: p.date, title: p.title, detail: p.client, href: '#project/' + p.id + '/files' })
+    if (p.published && p.published !== '0' && p.expires_day >= from && p.expires_day <= to) events.push({ kind: 'expiry', date: p.expires_day, title: p.title, detail: 'Gallery closes for ' + p.client, href: '#project/' + p.id + '/gallery' })
+  }
+  const order = ['followup', 'shoot', 'project', 'expiry']
+  events.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.kind) - order.indexOf(b.kind))
+  return json({ from, to, events })
 }
 
 async function saveWidgets(w: Row, b: Row) {

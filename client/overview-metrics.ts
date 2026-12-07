@@ -2,11 +2,11 @@
 // The creator picks which ones show with the + menu; the choice is saved to the workspace.
 import { api, esc, icon, message, notify } from './ui.ts'
 
-type WidgetId = 'revenue' | 'completed' | 'conversion' | 'average' | 'chart'
+export type WidgetId = 'revenue' | 'completed' | 'conversion' | 'average' | 'chart'
 interface Period { revenue: number, priced: number, booked: number, completed: number, inquiries: number, converted: number }
-interface Stats { days: number, currency: string, current: Period, previous: Period, widgets: WidgetId[] }
+export interface Stats { days: number, currency: string, current: Period, previous: Period, widgets: WidgetId[] }
 
-const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
+export const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
   { id: 'revenue', label: 'Booked revenue', hint: 'Value of jobs booked' },
   { id: 'completed', label: 'Jobs completed', hint: 'Galleries delivered to clients' },
   { id: 'conversion', label: 'Inquiry conversion', hint: 'Inquiries that became bookings' },
@@ -14,7 +14,7 @@ const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
   { id: 'chart', label: 'Revenue chart', hint: 'Booked revenue by day and service' },
 ]
 
-const money = (cents: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100)
+export const money = (cents: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100)
 const rate = (p: Period) => p.inquiries ? p.converted / p.inquiries : null
 const average = (p: Period) => p.priced ? p.revenue / p.priced : null
 
@@ -29,7 +29,7 @@ function change(now: number | null, before: number | null, days: number, points 
   return '<span class="ov-delta ' + (up ? 'up' : 'down') + '">' + icon(up ? 'up' : 'down', 14) + Math.abs(diff).toFixed(1) + (points ? ' pts' : '%') + '</span> ' + prior
 }
 
-function tile(id: WidgetId, s: Stats) {
+export function tile(id: WidgetId, s: Stats, removable = true) {
   const { current: c, previous: p, days, currency } = s
   const w = WIDGETS.find(x => x.id === id)!
   let value = '', foot = ''
@@ -39,8 +39,8 @@ function tile(id: WidgetId, s: Stats) {
   if (id === 'average') { const a = average(c); value = a === null ? '—' : money(Math.round(a), currency); foot = change(a, average(p), days) }
   // One cell of the shared strip: label, then the number, then how it compares (or why there's no comparison).
   return '<article class="ov-kpi" data-widget="' + id + '"><h3 title="' + esc(w.hint) + '">' + esc(w.label) + '</h3><b>' + esc(value) + '</b>' +
-    '<p class="ov-kpi-foot">' + foot + '</p>' +
-    '<button type="button" class="ov-tile-remove" data-remove="' + id + '" aria-label="Remove ' + esc(w.label) + ' from overview">' + icon('close', 14) + '</button></article>'
+    '<p class="ov-kpi-foot">' + foot + '</p>' + (removable ?
+    '<button type="button" class="ov-tile-remove" data-remove="' + id + '" aria-label="Remove ' + esc(w.label) + ' from overview">' + icon('close', 14) + '</button>' : '') + '</article>'
 }
 
 async function showChart(host: HTMLElement, on: boolean) {

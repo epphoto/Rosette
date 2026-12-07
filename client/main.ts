@@ -4,7 +4,7 @@ import { homeView } from './home.ts'
 import { authView } from './auth-view.ts'
 import { waitlistView } from './waitlist.ts'
 import { galleryView } from './gallery.ts'
-import { dashboard, projectHeader, settings, shell } from './studio.ts'
+import { accountSettings, dashboard, projectHeader, settings, shell } from './studio.ts'
 import { fileView } from './files.ts'
 import { crmView } from './crm.ts'
 import { builder } from './builder.ts'
@@ -62,7 +62,9 @@ export function mount(host:HTMLElement){
         }else builder(space,p)
         document.title=p.title+' · Rosette'
       }else if(tab==='crm'){await crmView(content,bits.slice(1),refresh);if(seq!==generation)return;document.title='Clients · Rosette'
-      }else if(tab==='settings'){settings(content,studio.workspace,refresh,studio.projects);document.title='Brand settings · Rosette'}
+      }else if(tab==='settings'){if(bits[1]==='account'){accountSettings(content,studio);document.title='Account · Rosette'}else{settings(content,studio.workspace,refresh,studio.projects);document.title='Settings · Rosette'}
+      }else if(tab==='calendar'){const {calendarView}=await import('./calendar.ts');await calendarView(content,bits[1]);if(seq!==generation)return;document.title='Calendar · Rosette'
+      }else if(tab==='analytics'){const {analyticsView}=await import('./analytics.ts');await analyticsView(content,bits[1]);if(seq!==generation)return;document.title='Analytics · Rosette'}
       else{dashboard(content,studio,['projects','galleries'].includes(tab)?tab:'overview');document.title='Studio workspace · Rosette'}
       show()
     }catch(e){
