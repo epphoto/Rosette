@@ -5,6 +5,7 @@ import type { Row } from './db.ts'
 import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
 import * as storage from './storage.ts'
 import { user } from './auth.ts'
+import { closed, expiryFields, heartsFor, liveProject, notesFor } from './replies.ts'
 
 export const defaultFolders=['Raw Footage','Project Files','Final Deliverables']
 export const emptyDraft=()=>({message:'',featured:'',sections:[{name:'Highlight Film',items:[]},{name:'Social Clips',items:[]}]})
@@ -20,7 +21,9 @@ export async function projectDetail(p:Row){
   // The linked CRM job and the best email for the client, so the studio can link back and prefill messages.
   const [job]=await query('SELECT id,title,stage FROM opportunities WHERE project=?',[p.id])
   const [contact]=p.client_id?await query("SELECT COALESCE((SELECT k.email FROM contacts k WHERE k.client=c.id AND k.email<>'' ORDER BY k.created LIMIT 1),c.email) AS email FROM clients c WHERE c.id=?",[p.client_id]):[]
-  return {...projectView(p),files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:contact?.email||''}
+  // What the client has said back: the photos they loved and their notes. And when the link closes.
+  const [hearts,notes]=await Promise.all([heartsFor(p.id),notesFor(p.id)])
+  return {...projectView(p),hearts,notes,expires:p.expires_day||'',expired:closed(p),reminderEmail:p.reminder_email||'',files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:contact?.email||''}
 }
 export function projectFields(b:Row){
   const date=str(b.date||'',10,'date',true)
@@ -218,6 +221,9 @@ export async function editorial(p:Row,action:string,b:Row){
     if(folders.length<=1)fail(409,'A project needs at least one folder.')
     if((await query('SELECT id FROM assets WHERE project=? AND folder=? LIMIT 1',[p.id,name])).length)fail(409,'Move or delete the files in this folder first.')
     if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders.filter(f=>f!==name)),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
+  }else if(action==='expiry'){
+    const e=expiryFields(b)
+    await query('UPDATE projects SET expires_at=?,expires_day=?,reminder_email=?,reminded=? WHERE id=?',[e.at,e.day,e.email,e.reminded,p.id])
   }else if(action==='downloads'){
     if(typeof b.enabled!=='boolean')fail(400,'Set a download preference.')
     await query('UPDATE projects SET downloads=? WHERE id=?',[b.enabled?1:0,p.id])
@@ -235,20 +241,20 @@ export async function editorial(p:Row,action:string,b:Row){
   return json(await projectDetail((await query('SELECT * FROM projects WHERE id=?',[p.id]))[0]))
 }
 export async function gallery(token:string,preview?:Row){
-  const [p]=preview?[preview]:await query('SELECT * FROM projects WHERE token=? AND live IS NOT NULL',[token])
-  if(!p)fail(404,'This gallery is unavailable.')
+  const p=preview||await liveProject(token)
   const draft:Draft=JSON.parse(preview?p.draft:p.live)
   const ids=new Set(draft.sections.flatMap(s=>s.items))
   const [w]=await query('SELECT name,logo,accent FROM workspaces WHERE id=?',[p.owner])
   const files=(await query("SELECT * FROM assets WHERE project=? AND state<>'uploading'",[p.id])).filter(a=>ids.has(a.id)).map(a=>{const {folder,...safe}=assetView(a);return safe})
-  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,...draft,files})
+  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,expires:p.expires_day||'',hearts:await heartsFor(p.id),...draft,files})
 }
 async function permitted(req:Request,id:string,kind:string,audience:string){
   if(!['preview','poster','original'].includes(kind))fail(404,'File unavailable.')
   let a:Row
   if(audience){
-    const [record]=await query("SELECT a.*,p.live,p.downloads FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.token=? AND p.live IS NOT NULL AND a.state<>'uploading'",[id,audience])
+    const [record]=await query("SELECT a.*,p.live,p.downloads,p.expires_at FROM assets a JOIN projects p ON p.id=a.project WHERE a.id=? AND p.token=? AND p.live IS NOT NULL AND a.state<>'uploading'",[id,audience])
     if(!record||!(JSON.parse(record.live) as Draft).sections.some(s=>s.items.includes(id)))fail(404,'File unavailable.')
+    if(closed(record))fail(410,'This gallery has closed.')
     if(kind==='original'&&!record.downloads)fail(403,'Original downloads are disabled.')
     a=record
   }else a=await ownerFile(id,(await user(req)).id)

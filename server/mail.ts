@@ -6,9 +6,11 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { cloud, dataDir } from './db.ts'
 
-export interface Mail { to: string, subject: string, html: string, text: string }
+export interface Mail { to: string, subject: string, html: string, text: string, fromName?: string, replyTo?: string }
 
 export const replyTo = () => process.env.MAIL_REPLY_TO || ''
+
+const named = (name: string, from: string) => '"' + name.replace(/["\\<>\r\n]/g, '').slice(0, 70) + '" <' + (/<([^>]+)>/.exec(from)?.[1] || from).trim() + '>'
 
 export async function sendMail(m: Mail): Promise<boolean> {
   const key = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM
@@ -17,7 +19,8 @@ export async function sendMail(m: Mail): Promise<boolean> {
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(replyTo() ? { reply_to: replyTo() } : {}) }),
+        // A studio's own emails keep Rosette's sending address but show the studio's name, and replies go to the studio.
+        body: JSON.stringify({ from: m.fromName ? named(m.fromName, from) : from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...((m.replyTo || replyTo()) ? { reply_to: m.replyTo || replyTo() } : {}) }),
         signal: AbortSignal.timeout(5000),
       })
       if (!r.ok) console.error('mail: Resend answered ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 300))

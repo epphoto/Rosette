@@ -37,9 +37,10 @@ function tile(id: WidgetId, s: Stats) {
   if (id === 'completed') { value = c.completed.toLocaleString(); foot = change(c.completed, p.completed, days) }
   if (id === 'conversion') { const r = rate(c); value = r === null ? '—' : (r * 100).toFixed(r * 100 % 1 ? 1 : 0) + '%'; foot = change(r, rate(p), days, true) }
   if (id === 'average') { const a = average(c); value = a === null ? '—' : money(Math.round(a), currency); foot = change(a, average(p), days) }
-  return '<article class="ov-tile" data-widget="' + id + '"><div class="ov-tile-body"><h3>' + esc(w.label) + '</h3><b>' + esc(value) + '</b><small>' + esc(w.hint) + '</small>' +
-    '<button type="button" class="ov-tile-remove" data-remove="' + id + '" aria-label="Remove ' + esc(w.label) + ' from overview">' + icon('close', 14) + '</button></div>' +
-    '<p class="ov-tile-foot">' + foot + '</p></article>'
+  // One cell of the shared strip: label, then the number, then how it compares (or why there's no comparison).
+  return '<article class="ov-kpi" data-widget="' + id + '"><h3 title="' + esc(w.hint) + '">' + esc(w.label) + '</h3><b>' + esc(value) + '</b>' +
+    '<p class="ov-kpi-foot">' + foot + '</p>' +
+    '<button type="button" class="ov-tile-remove" data-remove="' + id + '" aria-label="Remove ' + esc(w.label) + ' from overview">' + icon('close', 14) + '</button></article>'
 }
 
 async function showChart(host: HTMLElement, on: boolean) {
@@ -59,6 +60,7 @@ export async function mountOverviewMetrics(section: HTMLElement) {
   const render = () => {
     const kpis = shown.filter(id => id !== 'chart')
     tiles.innerHTML = kpis.map(id => tile(id, s)).join('')
+    tiles.dataset.n = String(kpis.length)
     tiles.hidden = !kpis.length
     tiles.removeAttribute('aria-busy')
     section.querySelector<HTMLElement>('[data-metrics-empty]')!.hidden = shown.length > 0

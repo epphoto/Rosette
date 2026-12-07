@@ -16,7 +16,7 @@ export function builder(root:HTMLElement,p:Detail){
   // One tile per item: the poster frame is the item. Controls sit on the tile; arrows and "Move to" are the keyboard path for drag.
   function tile(id:string,i:number,j:number){
     const f=file(id),len=draft.sections[i].items.length,featured=draft.featured===id,cover=draft.coverFile===id,name=esc(f?.name||'Missing file')
-    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(featured||cover?'<span class="tile-badge">'+(featured&&cover?'Featured · Cover':featured?'Featured film':'Cover')+'</span>':'')+'</div>'+
+    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(p.hearts?.includes(id)?'<span class="tile-loved" title="Your client loved this">'+icon('heart',12)+'</span>':'')+(featured||cover?'<span class="tile-badge">'+(featured&&cover?'Featured · Cover':featured?'Featured film':'Cover')+'</span>':'')+'</div>'+
       '<div class="tile-meta"><b title="'+name+'">'+name+'</b><span class="tile-tools">'+
       (isVideo(f)?'<button class="icon" data-feature="'+esc(id)+'" aria-pressed="'+featured+'" aria-label="'+(featured?'Featured film. Click to unset':'Make '+name+' the featured film')+'" title="'+(featured?'Featured film':'Make featured film')+'">'+icon('flag',14)+'</button>':'')+
       (f?.poster?'<button class="icon" data-cover="'+esc(id)+'" aria-pressed="'+cover+'" aria-label="'+(cover?'Cover photo. Click to unset':'Use '+name+' as the cover photo')+'" title="'+(cover?'Cover photo':'Use as cover')+'">'+icon('image',14)+'</button>':'')+
@@ -68,8 +68,32 @@ export function builder(root:HTMLElement,p:Detail){
     if(next===null)return
     e.preventDefault();setCover(next,true)
   })
+  // Closing date. The browser sends the end of the chosen day in the creator's own time zone.
+  const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
+  const plusDays=(n:number)=>{const d=new Date();d.setDate(d.getDate()+n);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
+  const longDate=(day:string)=>new Date(day+'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'})
+  function expirySetting(){
+    const on=!!p.expires,email=p.reminderEmail||p.clientEmail
+    return '<div class="expiry-setting"><label class="check-line"><input type="checkbox" data-expiry-on '+(on?'checked':'')+'>Close the link on a date</label>'+
+      (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Remind<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"></label></div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':email?'Rosette emails '+esc(email)+' a week before and the day before, so they download in time.':'Add your client’s email and Rosette reminds them a week before and the day before.')+'</small>':'<small>Rosette reminds your client before it closes.</small>')+'</div>'
+  }
+  async function saveExpiry(day:string,email:string){
+    const at=day?new Date(day+'T23:59:59.999').getTime():null
+    p=await api<Detail>('projects/'+p.id+'/expiry','POST',{day,at,email})
+  }
+  // What the client said back: loved photos (handy as album or print picks) and their notes.
+  function replies(){
+    if(!p.published&&!p.hearts.length&&!p.notes.length)return ''
+    const lovedFiles=p.hearts.map(file).filter((f):f is Asset=>!!f),who=p.client||'Your client'
+    if(!lovedFiles.length&&!p.notes.length)return '<div class="client-replies"><h3>'+icon('heart',15)+'Client replies</h3><small>When '+esc(who)+' hearts photos or sends a note, it shows up here and we email you.</small></div>'
+    const when=(t:number)=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})
+    return '<div class="client-replies"><h3>'+icon('heart',15)+'Client replies</h3>'+
+      (lovedFiles.length?'<p class="loved-line"><b>'+esc(who)+' loved '+lovedFiles.length+' photo'+(lovedFiles.length===1?'':'s')+'</b></p><div class="loved-strip">'+lovedFiles.slice(0,8).map(f=>'<span title="'+esc(f.name)+'">'+thumb(f)+'</span>').join('')+(lovedFiles.length>8?'<span class="loved-more">+'+(lovedFiles.length-8)+'</span>':'')+'</div><button class="plain" data-do="copy-loved">'+icon('note',14)+'Copy file names</button>':'')+
+      p.notes.slice(0,5).map(n=>'<blockquote class="client-reply">'+(n.label?'<b>'+esc(n.label)+'</b>':'')+(n.message?'<p>'+esc(n.message)+'</p>':'')+'<small>'+esc(n.name||who)+' · '+when(n.created)+'</small></blockquote>').join('')+'</div>'
+  }
   function liveState(){
     if(!p.published)return {cls:'',text:'Private draft',note:'Only you can see this gallery until you publish it.'}
+    if(p.expired)return {cls:'',text:'Closed',note:'The client link stopped working on '+longDate(p.expires)+'.'}
     if(!dirty&&same(p.live,draft))return {cls:'live',text:'Live · up to date',note:'Your client sees exactly this version.'}
     return {cls:'pending',text:'Live · unpublished changes',note:'Your client still sees the last published version.'}
   }
@@ -85,9 +109,9 @@ export function builder(root:HTMLElement,p:Detail){
         '<ul class="tile-grid" data-list="'+i+'">'+s.items.map((id,j)=>tile(id,i,j)).join('')+'<li class="tile tile-add"><button class="add-file" data-pick="'+i+'" '+(available.length?'':'disabled')+'>'+icon('plus',18)+'<span>'+(available.length?'Add files':'All files added')+'</span></button></li></ul></div>').join('')+'</section>'+
       // One status, in one place: what the client sees, plus whether the draft is saved.
       '<aside class="delivery" id="delivery"><h2 tabindex="-1">Delivery</h2><span class="status '+st.cls+'">'+st.text+'</span><p class="delivery-note">'+st.note+' <span class="save-state" id="draft-state">'+esc(saveText)+'</span></p><span class="sr-only" aria-live="polite" data-announce></span>'+
-      '<div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>'+(p.published?'<b>Applies to the live gallery right away.</b>':'Off by default. Applies when you publish.')+'</small></div>'+
+      '<div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>'+(p.published?'<b>Applies to the live gallery right away.</b>':'Off by default. Applies when you publish.')+'</small></div>'+expirySetting()+
       '<button data-do="preview" class="secondary">'+icon('eye',16)+'Preview as client</button><button data-do="publish" class="primary" '+(blocked?'disabled':'')+'>'+icon('layers',16)+label+'</button><p class="delivery-hint" data-hint>'+publishHint()+'</p>'+
-      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><div class="share-actions"><button class="secondary small" data-do="copy">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open</a></div><div class="share-actions"><button class="plain" data-do="rotate">Replace link</button><button class="plain danger" data-do="unpublish">Unpublish</button></div></div>':'')+'<div class="form-error" role="alert"></div></aside>'+
+      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><div class="share-actions"><button class="secondary small" data-do="copy">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open</a></div><div class="share-actions"><button class="plain" data-do="rotate">Replace link</button><button class="plain danger" data-do="unpublish">Unpublish</button></div></div>':'')+replies()+'<div class="form-error" role="alert"></div></aside>'+
       '<div class="delivery-bar"><span class="status '+st.cls+'">'+st.text+'</span><button data-do="publish" class="primary small" '+(blocked?'disabled':'')+'>'+label+'</button></div></div>'
     refreshSteps()
     // The sticky phone bar steps aside while the full Delivery panel is on screen.
@@ -137,6 +161,18 @@ export function builder(root:HTMLElement,p:Detail){
   }
   root.onchange=async e=>{
     const el=e.target as HTMLInputElement
+    if(el.hasAttribute('data-expiry-on')||el.hasAttribute('data-expiry-day')||el.hasAttribute('data-expiry-email')){
+      const wrap=root.querySelector<HTMLElement>('.expiry-setting')!,on=wrap.querySelector<HTMLInputElement>('[data-expiry-on]')!.checked
+      const dayBox=wrap.querySelector<HTMLInputElement>('[data-expiry-day]'),mailBox=wrap.querySelector<HTMLInputElement>('[data-expiry-email]')
+      // Turning it on proposes a month out; the creator adjusts from there.
+      const day=on?(dayBox?.value||plusDays(30)):'',mail=on?(mailBox?.value.trim()??(p.reminderEmail||p.clientEmail)):''
+      if(mailBox&&mail&&!mailBox.checkValidity()){notify('Enter a valid email for the reminder.');return}
+      if(on&&day<=today()){notify('Pick a date after today.');if(dayBox)dayBox.value=p.expires;return}
+      wrap.setAttribute('inert','')
+      try{await saveExpiry(day,mail===p.clientEmail&&!p.reminderEmail?'':mail);notify(day?'Link closes at the end of '+longDate(day):'The link stays open');focusAfter=el.hasAttribute('data-expiry-on')?'[data-expiry-on]':'[data-expiry-'+(el.hasAttribute('data-expiry-day')?'day':'email')+']';render()}
+      catch(err){notify(message(err));render()}
+      return
+    }
     if(el.hasAttribute('data-downloads')){
       el.disabled=true
       try{const v=await api<Detail>('projects/'+p.id+'/downloads','POST',{enabled:el.checked});p.downloads=v.downloads;notify(p.downloads?'Clients can download originals':'Original downloads turned off');syncStatus()}
@@ -182,7 +218,7 @@ export function builder(root:HTMLElement,p:Detail){
   // The delivery moment: sending the link to the client is the main action.
   function published(first:boolean){
     const url=location.origin+'/g/'+p.token,hero=file(draft.featured)||file(draft.sections.flatMap(s=>s.items).find(id=>file(id)?.poster)||'')
-    const mail='mailto:'+encodeURIComponent(p.clientEmail||'')+'?subject='+encodeURIComponent('Your gallery is ready: '+p.title)+'&body='+encodeURIComponent('Hi,\n\nYour gallery for '+p.title+' is ready to watch'+(p.downloads?' and download':'')+':\n'+url+'\n')
+    const mail='mailto:'+encodeURIComponent(p.clientEmail||'')+'?subject='+encodeURIComponent('Your gallery is ready: '+p.title)+'&body='+encodeURIComponent('Hi,\n\nYour gallery for '+p.title+' is ready to watch'+(p.downloads?' and download':'')+':\n'+url+'\n'+(p.expires?'\nIt’s available until '+longDate(p.expires)+(p.downloads?', so download your favourites before then.':'.')+'\n':''))
     const d=dialog(first?'Your gallery is live':'Changes published','<div class="live-card">'+(hero?.poster?'<img src="'+mediaPath(hero.id,'poster')+'" alt="">':'')+'<div><b>'+esc(p.title)+'</b><small>'+esc(p.client)+' · '+itemCount()+' item'+(itemCount()===1?'':'s')+' · Downloads '+(p.downloads?'on':'off')+'</small></div></div>'+
       '<label class="check-line live-downloads"><input type="checkbox" data-live-downloads '+(p.downloads?'checked':'')+'>Let your client download originals</label>'+
       '<label class="live-link">Client link<input readonly value="'+esc(url)+'"></label><div class="dialog-actions live-actions"><a class="secondary" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',16)+'Open live gallery</a><button class="secondary" data-copy-live>'+icon('link',16)+'Copy link</button><a class="primary" data-mail href="'+esc(mail)+'">'+icon('mail',16)+(p.clientEmail?'Email '+esc(p.clientEmail):'Email your client')+'</a></div>')
@@ -205,6 +241,7 @@ export function builder(root:HTMLElement,p:Detail){
     const b=t.closest<HTMLElement>('[data-do]');if(!b||busy)return
     const action=b.dataset.do!,i=Number(b.dataset.i),j=b.dataset.j===undefined?undefined:Number(b.dataset.j)
     if(action==='copy'){void copyLink(location.origin+'/g/'+p.token);return}
+    if(action==='copy-loved'){const names=p.hearts.map(file).filter(Boolean).map(f=>f!.name).join('\n');void navigator.clipboard.writeText(names).then(()=>notify('Copied '+p.hearts.length+' file name'+(p.hearts.length===1?'':'s')),()=>notify('Couldn’t copy. Select the names in the email instead.'));return}
     if(action==='rotate'||action==='unpublish'){
       const yes=await confirmDialog(action==='rotate'?'Replace this share link?':'Unpublish this gallery?','The current client link will stop working immediately.',action==='rotate'?'Replace link':'Unpublish',action==='unpublish')
       if(yes)void operate(action);else root.querySelector<HTMLElement>('[data-do="'+action+'"]')?.focus();return

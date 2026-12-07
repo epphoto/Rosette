@@ -1,4 +1,4 @@
-import { api, bytes, dateText, dialog, esc, icon, initials, mediaPath, timeText } from './ui.ts'
+import { api, bytes, dateText, dialog, esc, icon, initials, mediaPath, message, notify, timeText } from './ui.ts'
 import type { Asset, Gallery } from './ui.ts'
 import { galleryIntro } from './motion.ts'
 // Photos open as photos: no play button, and labelled by what they are.
@@ -28,11 +28,30 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   const many=g.files.length>30
   // Empty sections stay out of the way: no pill, no heading.
   const filled=g.sections.map((s,i)=>({s,i})).filter(({s})=>s.items.some(get))
+  // Client replies. Hearts are shared by everyone with the link; in the creator's preview, taps only explain themselves.
+  const live=!demo&&!project,base='gallery/'+encodeURIComponent(token)
+  let loved=new Set(g.hearts||[]),lovedOnly=false
+  const studio=g.workspace.name
+  const heart=(f:Asset,big=false)=>'<button type="button" class="'+(big?'secondary heart-big':'tile-heart')+'" data-heart="'+esc(f.id)+'" aria-pressed="'+loved.has(f.id)+'" aria-label="'+(loved.has(f.id)?'Loved. Tap to unlove ':'Love ')+esc(f.name)+'">'+icon('heart',big?17:18)+(big?'<span>'+(loved.has(f.id)?'Loved':'Love it')+'</span>':'')+'</button>'
+  // Closing date: shown quietly in the banner, and as a plain warning in the last week.
+  // Counted in calendar days: the closing day itself is the last day it's open.
+  const midnight=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()
+  const left=g.expires?Math.round((midnight(new Date(g.expires+'T12:00:00'))-midnight(new Date()))/86400000):Infinity
+  const closing=g.expires&&left<=7?'<div class="closing-notice">'+icon('clock',16)+'<span>'+(left<=0?'This gallery closes <b>tonight</b>.':left===1?'This gallery closes <b>tomorrow</b>, '+dateText(g.expires)+'.':'This gallery closes in <b>'+left+' days</b>, on '+dateText(g.expires)+'.')+(g.downloads?' Download your photos to keep them.':'')+'</span></div>':''
+  const zipHref=(onlyLoved:boolean)=>'/api/'+base+'/zip'+(onlyLoved?'?loved=1':'')
+  const total=g.files.reduce((n,f)=>n+(f.bytes||0),0)
+  const downloadAll=()=>g.downloads&&g.files.length>1?'<span class="download-all">'+(loved.size?'<a class="secondary" data-zip="loved" href="'+(live?esc(zipHref(true)):'#')+'" download>'+icon('heart',16)+'Download loved ('+loved.size+')</a>':'')+'<a class="primary" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download>'+icon('download',16)+'Download all'+(total?'<small>'+bytes(total)+'</small>':'')+'</a></span>':''
   const download=(f:Asset,compact=false)=>g.downloads?'<a class="'+(compact?'download-small':'secondary')+'" href="'+esc(url(f,'original'))+'" download="'+esc(f.name)+'" '+(compact?'aria-label="Download original '+esc(f.name)+'"':'')+'>'+icon('download',17)+(compact?'':'Download original')+'</a>':''
   root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?'Client-view preview':'Sample client gallery')+'</span>'+(project?'<a href="/#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/">Rosette home</a><a href="/#signup">Create your workspace</a></span>')+'</div>':'')+
-    '<header class="client-header">'+(g.workspace.logo?'<img src="'+esc(g.workspace.logo)+'" alt="">':'<span class="client-monogram">'+esc(initials(g.workspace.name))+'</span>')+'<b>'+esc(g.workspace.name)+'</b><button class="gallery-index-link" type="button">Browse files '+icon('grid',15)+'</button></header><main class="gallery-main"><section class="gallery-hero '+(cover?'has-cover':'')+'">'+(cover?'<img alt="" src="'+esc(cover)+'"'+(coverAsset&&g.coverFocus?' style="object-position:'+Number(g.coverFocus.x)+'% '+Number(g.coverFocus.y)+'%"':'')+'>':'')+'<div><h1>'+esc(g.title)+'</h1><span>'+esc(g.workspace.name)+(g.date?' · '+dateText(g.date):'')+'</span></div></section>'+
+    // The cover runs edge to edge with square corners; the title sits in a slim bar beneath it, with the quick actions.
+    (cover?'<section class="gallery-cover"><img alt="" src="'+esc(cover)+'"'+(coverAsset&&g.coverFocus?' style="object-position:'+Number(g.coverFocus.x)+'% '+Number(g.coverFocus.y)+'%"':'')+'></section>':'')+
+    '<header class="gallery-bar'+(cover?'':' no-cover')+'"><div class="gallery-bar-title">'+(g.workspace.logo?'<img src="'+esc(g.workspace.logo)+'" alt="'+esc(g.workspace.name)+'">':'')+'<div><h1>'+esc(g.title)+'</h1><span>'+esc(g.workspace.name)+'</span></div></div>'+
+    '<span class="gallery-bar-date">'+(g.date?dateText(g.date):'')+(g.expires?'<small>Available until '+dateText(g.expires)+'</small>':'')+'</span>'+
+    '<nav class="gallery-bar-actions" aria-label="Gallery actions"><button type="button" class="bar-icon" data-bar="loved" aria-label="Show loved photos" title="Loved photos">'+icon('heart',20)+'</button>'+(g.downloads&&g.files.length>1?'<a class="bar-icon" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download aria-label="Download all" title="Download all">'+icon('download',20)+'</a>':'')+'<button type="button" class="bar-icon" data-bar="share" aria-label="Share this gallery" title="Share">'+icon('external',20)+'</button><button type="button" class="bar-icon gallery-index-link" aria-label="Browse files" title="Browse files">'+icon('grid',20)+'</button></nav></header><main class="gallery-main">'+
     (g.message?'<p class="welcome">'+esc(g.message)+'</p>':'')+(feature?'<section class="featured"><div class="section-title"><h2>Featured film</h2>'+download(feature)+'</div><div class="feature-frame '+(feature.height>feature.width?'portrait':'')+'">'+player(feature)+'</div><p>'+esc(feature.name)+'</p></section>':'')+
-    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span></div>'+(many||filled.length>1?'<div class="gallery-tools">'+(filled.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+filled.map(({s,i})=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div>':'')+'<div id="gallery-files"></div></section></main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
+    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+closing+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span><span data-download-all>'+downloadAll()+'</span></div>'+'<div class="gallery-tools"'+(many||filled.length>1||loved.size?'':' hidden')+'>'+(filled.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+filled.map(({s,i})=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+'<button type="button" class="loved-filter" data-loved aria-pressed="false"'+(loved.size?'':' hidden')+'>'+icon('heart',15)+'<span>Loved</span><b>'+loved.size+'</b></button>'+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div><div id="gallery-files"></div></section>'+
+    // The one-tap reply: a reaction sends straight away; words and a name are optional, after.
+    (demo?'':'<section class="client-note" aria-labelledby="note-title"><h2 id="note-title">Send '+esc(studio)+' a note</h2><p>One tap is plenty. They’ll see it right away.</p><div class="note-reactions" role="group" aria-label="Pick a reaction">'+[['love','Love them'],['wow','Wow'],['thanks','Thank you!'],['share','Can’t wait to share these']].map(([k,l])=>'<button type="button" class="note-reaction" data-reaction="'+k+'">'+esc(l)+'</button>').join('')+'</div><div class="note-after" hidden></div></section>')+'</main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
   root.querySelector('.gallery-index-link')?.addEventListener('click',()=>{
     const target=root.querySelector<HTMLElement>('#clipsearch')||root.querySelector<HTMLElement>('#gallery-index')!
     if(target.tagName==='INPUT')target.focus({preventScroll:true})
@@ -61,26 +80,135 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   // Photos keep their own shape: each tile takes the frame's aspect ratio, so nothing is cropped and the page doesn't jump as images load.
   const tile=(f:Asset)=>{
     const w=f.width||4,h=f.height||3,video=!isImage(f)&&f.mime.startsWith('video')
-    return '<figure class="tile'+(video?' is-video':'')+'" style="aspect-ratio:'+w+' / '+h+'"><button class="tile-open" data-play="'+esc(f.id)+'" aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img loading="lazy" decoding="async" src="'+esc(url(f,'poster'))+'" width="'+w+'" height="'+h+'" alt="">':'<span class="tile-pending">'+icon(f.state==='failed'?'film':f.state==='processing'?'clock':'file',26)+'</span>')+(video&&f.preview?'<span class="play-dot">'+icon('play',16)+'</span>':'')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button>'+download(f,true)+'</figure>'
+    return '<figure class="tile'+(video?' is-video':'')+'" style="aspect-ratio:'+w+' / '+h+'"><button class="tile-open" data-play="'+esc(f.id)+'" aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img loading="lazy" decoding="async" src="'+esc(url(f,'poster'))+'" width="'+w+'" height="'+h+'" alt="">':'<span class="tile-pending">'+icon(f.state==='failed'?'film':f.state==='processing'?'clock':'file',26)+'</span>')+(video&&f.preview?'<span class="play-dot">'+icon('play',16)+'</span>':'')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button>'+heart(f)+download(f,true)+'</figure>'
   }
   const columns=()=>list.clientWidth>=860?3:2
   let shown=0
   new ResizeObserver(()=>{if(columns()!==shown)render()}).observe(list)
+  // The viewer walks through what's on screen, in the photographer's order (not the masonry's column order).
+  let order:string[]=[]
   function render(){
-    shown=columns()
+    shown=columns();order=[]
     const term=(search?.value||'').toLowerCase()
     list.innerHTML=g.sections.map((s,i)=>{
       if(only!==''&&Number(only)!==i)return ''
-      const files=s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term))
+      const files=s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term)&&(!lovedOnly||loved.has(f.id)))
       // Left to right in the photographer's order, each photo dropping into the shortest column, so the columns end level.
       const n=columns(),cols:Asset[][]=Array.from({length:n},()=>[]),depth=Array(n).fill(0)
+      order.push(...files.map(f=>f.id))
       for(const f of files){const c=depth.indexOf(Math.min(...depth));cols[c].push(f);depth[c]+=(f.height||3)/(f.width||4)}
       return files.length?'<div class="client-section">'+(filled.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry" style="--cols:'+n+'">'+cols.map(c=>'<div class="masonry-col">'+c.map(tile).join('')+'</div>').join('')+'</div></div>':''
-    }).join('')||'<p class="quiet">No matching files.</p>'
+    }).join('')||'<p class="quiet">'+(lovedOnly?'No loved photos yet. Tap the heart on the ones you like.':'No matching files.')+'</p>'
   }
   if(search)search.oninput=render
   pills?.addEventListener('click',e=>{const b=(e.target as Element).closest<HTMLButtonElement>('[data-section]');if(!b)return;only=b.dataset.section!;pills.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render()})
   render()
   void galleryIntro(root)
-  list.onclick=e=>{const b=(e.target as Element).closest<HTMLElement>('[data-play]');if(!b)return;const f=get(b.dataset.play!)!;const d=dialog(f.name,'<div class="modal-player">'+player(f)+'</div><div class="dialog-actions">'+download(f)+'</div>');d.querySelectorAll('video').forEach(renew);d.addEventListener('close',()=>{d.querySelector('video')?.pause()})}
+  list.onclick=e=>{const b=(e.target as Element).closest<HTMLElement>('[data-play]');if(b)viewer(b.dataset.play!,b,e.detail===0)}
+  // Full-screen viewer: arrows, arrow keys and swipes move through the photos; Esc or the cross closes it.
+  function viewer(start:string,opener:HTMLElement,byKeyboard:boolean){
+    const ids=order.includes(start)?[...order]:[start]
+    let i=ids.indexOf(start)
+    const d=document.createElement('dialog');d.className='viewer';d.setAttribute('aria-label','Photo viewer');d.style.setProperty('--accent',g.workspace.accent)
+    d.innerHTML='<div class="viewer-top"><span class="viewer-count" aria-live="polite"></span><span class="viewer-name"></span><div class="viewer-actions"><span data-v-tools></span><button type="button" class="viewer-btn" data-v-close aria-label="Close viewer">'+icon('close',22)+'</button></div></div>'+
+      '<div class="viewer-stage"><button type="button" class="viewer-nav prev" data-v-step="-1" aria-label="Previous photo">'+icon('left',30)+'</button><div class="viewer-media"></div><button type="button" class="viewer-nav next" data-v-step="1" aria-label="Next photo">'+icon('right',30)+'</button></div>'
+    document.body.append(d)
+    const media=d.querySelector<HTMLElement>('.viewer-media')!,count=d.querySelector('.viewer-count')!,name=d.querySelector('.viewer-name')!,tools=d.querySelector('[data-v-tools]')!
+    const prev=d.querySelector<HTMLButtonElement>('.prev')!,next=d.querySelector<HTMLButtonElement>('.next')!
+    function show(dir=0){
+      media.querySelector('video')?.pause()
+      const f=get(ids[i])!
+      media.innerHTML=player(f,'auto');media.querySelectorAll('video').forEach(renew)
+      media.className='viewer-media'+(dir?' from-'+(dir>0?'next':'prev'):'')
+      count.textContent=(i+1)+' / '+ids.length;name.textContent=f.name
+      tools.innerHTML=heart(f,true)+download(f,true)
+      prev.hidden=i===0;next.hidden=i===ids.length-1
+      // The neighbours load in the background, so the next arrow shows its photo straight away.
+      for(const k of [i-1,i+1]){const n=ids[k]?get(ids[k]):undefined;if(n?.preview&&isImage(n)){const im=new Image();im.src=url(n,'preview')}}
+    }
+    const step=(n:number)=>{const k=i+n;if(k<0||k>=ids.length)return;i=k;show(n)}
+    d.addEventListener('click',e=>{
+      const t=e.target as Element
+      if(t.closest('[data-v-close]')){d.close();return}
+      const s=t.closest<HTMLElement>('[data-v-step]');if(s){step(Number(s.dataset.vStep));return}
+      if(t===d||t.classList.contains('viewer-stage'))d.close()
+    })
+    d.addEventListener('click',onHeart)
+    d.addEventListener('keydown',e=>{
+      if((e.target as Element).closest?.('video'))return
+      if(e.key==='ArrowRight'){e.preventDefault();step(1)}else if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}
+    })
+    // Swipe: the photo follows the finger, and a flick past a short distance moves on. Vertical moves and pinches are left alone.
+    let sx=0,sy=0,dragging=false,pid=-1
+    media.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||!e.isPrimary)return;sx=e.clientX;sy=e.clientY;dragging=true;pid=e.pointerId})
+    media.addEventListener('pointermove',e=>{if(!dragging||e.pointerId!==pid)return;const dx=e.clientX-sx;if(Math.abs(dx)>Math.abs(e.clientY-sy))media.style.translate=dx+'px 0'})
+    const end=(e:PointerEvent)=>{
+      if(!dragging||e.pointerId!==pid)return;dragging=false;media.style.translate=''
+      const dx=e.clientX-sx,dy=e.clientY-sy
+      if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.3)step(dx<0?1:-1)
+    }
+    media.addEventListener('pointerup',end);media.addEventListener('pointercancel',()=>{dragging=false;media.style.translate=''})
+    d.addEventListener('close',()=>{media.querySelector('video')?.pause();d.remove();document.documentElement.classList.remove('viewer-open');opener.focus({preventScroll:true})})
+    document.documentElement.classList.add('viewer-open')
+    // Keyboard users start on the next arrow; a tap or click leaves no focus ring on screen.
+    d.tabIndex=-1;show();d.showModal()
+    if(byKeyboard)d.querySelector<HTMLElement>(i<ids.length-1?'.next':'[data-v-close]')!.focus();else d.focus()
+  }
+  // Hearts: the button flips at once and quietly undoes itself if Rosette can't save it.
+  const lovedFilter=root.querySelector<HTMLButtonElement>('[data-loved]')!,tools=root.querySelector<HTMLElement>('.gallery-tools')!
+  function paintHearts(){
+    document.querySelectorAll<HTMLButtonElement>('[data-heart]').forEach(b=>{
+      const on=loved.has(b.dataset.heart!),name=get(b.dataset.heart!)?.name||''
+      b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',(on?'Loved. Tap to unlove ':'Love ')+name)
+      const t=b.querySelector('span');if(t)t.textContent=on?'Loved':'Love it'
+    })
+    lovedFilter.hidden=!loved.size&&!lovedOnly;lovedFilter.querySelector('b')!.textContent=String(loved.size)
+    tools.hidden=!(many||filled.length>1||!lovedFilter.hidden)
+    root.querySelector('[data-download-all]')!.innerHTML=downloadAll()
+  }
+  async function onHeart(e:Event){
+    const b=(e.target as Element).closest<HTMLButtonElement>('[data-heart]');if(!b)return
+    e.stopPropagation()
+    if(!live){notify(demo?'Clients tap the heart on photos they love.':'Preview only. Your client’s hearts show up in the builder.');return}
+    const id=b.dataset.heart!,on=!loved.has(id),before=new Set(loved)
+    if(on)loved.add(id);else loved.delete(id)
+    paintHearts();if(lovedOnly&&!on)render()
+    try{loved=new Set((await api<{hearts:string[]}>(base+'/heart','POST',{file:id,on})).hearts);paintHearts()}
+    catch(err){loved=before;paintHearts();notify(message(err))}
+  }
+  root.addEventListener('click',onHeart,true)
+  root.querySelector('[data-bar="loved"]')?.addEventListener('click',()=>{
+    if(!loved.size){notify('Tap the heart on the photos you love.');return}
+    if(!lovedOnly)lovedFilter.click()
+    root.querySelector('#gallery-index')!.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+  })
+  root.querySelector('[data-bar="share"]')?.addEventListener('click',async()=>{
+    const link=live?location.origin+'/g/'+token:location.href
+    if(navigator.share){try{await navigator.share({title:g.title,url:link})}catch{};return}
+    try{await navigator.clipboard.writeText(link);notify('Link copied')}catch{notify(link)}
+  })
+  lovedFilter.addEventListener('click',()=>{lovedOnly=!lovedOnly;lovedFilter.setAttribute('aria-pressed',String(lovedOnly));render();paintHearts()})
+  root.addEventListener('click',e=>{const a=(e.target as Element).closest<HTMLAnchorElement>('[data-zip]');if(a&&!live){e.preventDefault();notify('Preview only. On the client link this downloads every file in one zip.')}})
+  // The note: reaction first, then an optional few words that land on the same note.
+  const noteBox=root.querySelector<HTMLElement>('.client-note')
+  noteBox?.addEventListener('click',async e=>{
+    const b=(e.target as Element).closest<HTMLButtonElement>('[data-reaction]');if(!b)return
+    if(!live){notify('Preview only. Your client’s notes show up in the builder.');return}
+    noteBox.querySelectorAll<HTMLButtonElement>('[data-reaction]').forEach(x=>x.disabled=true)
+    try{
+      const {edit}=await api<{edit:string}>(base+'/note','POST',{reaction:b.dataset.reaction})
+      b.classList.add('chosen');noteBox.querySelectorAll<HTMLButtonElement>('[data-reaction]:not(.chosen)').forEach(x=>x.hidden=true)
+      const after=noteBox.querySelector<HTMLElement>('.note-after')!
+      after.hidden=false
+      after.innerHTML='<p class="note-sent" role="status">'+icon('check',16)+'Sent to '+esc(studio)+'.</p><form class="note-more"><label>Add a few words <span>(optional)</span><textarea name="message" rows="3" maxlength="1000" placeholder="What did you love?"></textarea></label><label>Your name <span>(optional)</span><input name="name" maxlength="80" autocomplete="name"></label><button class="secondary" type="submit">Send</button></form>'
+      const form=after.querySelector<HTMLFormElement>('form')!
+      form.addEventListener('submit',async ev=>{
+        ev.preventDefault();const fd=new FormData(form),msg=String(fd.get('message')||'').trim(),name=String(fd.get('name')||'').trim()
+        if(!msg&&!name){form.querySelector('textarea')!.focus();return}
+        const btn=form.querySelector('button')!;btn.disabled=true
+        try{await api(base+'/note','POST',{edit,message:msg,name});after.innerHTML='<p class="note-sent" role="status">'+icon('check',16)+'Thanks'+(name?', '+esc(name):'')+'. '+esc(studio)+' will see your note.</p>'}
+        catch(err){btn.disabled=false;notify(message(err))}
+      })
+    }catch(err){noteBox.querySelectorAll<HTMLButtonElement>('[data-reaction]').forEach(x=>x.disabled=false);notify(message(err))}
+  })
 }

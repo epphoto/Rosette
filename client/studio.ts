@@ -137,20 +137,20 @@ function overview(root:HTMLElement,s:Studio){
   const summary=all?[plural(all,'project'),(live.length===1?'1 live gallery':live.length+' live galleries')].join(' · '):'Let’s set up your first project'
   const land=(i:number)=>' ov-land" style="--i:'+i
   root.innerHTML='<div class="ov'+(animate?' ov-animate':'')+'">'+
-    '<header class="ov-head"><div><h1 aria-label="'+title+'">'+rise+'</h1><p class="ov-sub">'+esc(date)+' · '+esc(summary)+'</p></div><button class="primary big" data-create>'+icon('plus',16)+'New project</button></header>'+
+    '<header class="ov-head"><div><h1 aria-label="'+title+'">'+rise+'</h1><p class="ov-sub">'+esc(date)+' · '+esc(summary)+'</p></div><button class="primary" data-create>'+icon('plus',16)+'New project</button></header>'+
     '<div id="upload-queue">'+queueHTML()+'</div>'+
     (s.pending?'<p class="notice">'+icon('upload')+' '+plural(s.pending,'unfinished upload')+'. Open the project and reselect the same file to resume.</p>':'')+
     (all?
       '<div class="ov-priority">'+
         '<section class="ov-pane'+land(0)+'" aria-labelledby="ov-today"><header class="ov-pane-head"><h2 id="ov-today">Needs you today</h2><span class="ov-count" data-due-count aria-label="Follow-ups due"></span><a class="textlink" href="#crm">All follow-ups</a></header><div data-today aria-busy="true"><ul class="ov-rows" aria-hidden="true"><li class="ov-skel"></li><li class="ov-skel"></li></ul></div></section>'+
-        '<section class="ov-pane'+land(1)+'" aria-labelledby="ov-drafts"><header class="ov-pane-head"><h2 id="ov-drafts">Galleries in draft</h2><span class="ov-count">'+waiting.length+'</span><a class="textlink" href="#galleries">All galleries</a></header>'+
-          (waiting.length?'<ul class="ov-rows">'+waiting.slice(0,4).map(p=>'<li><a class="ov-thumb'+(p.cover||p.posterId?'':' pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><a class="ov-row-main" href="#project/'+esc(p.id)+'/gallery"><b>'+esc(p.title)+'</b><small>'+esc(p.client)+' · '+(p.published?'Live · unpublished changes':plural(p.count,'file')+' ready to place')+'</small></a><a class="secondary small" href="#project/'+esc(p.id)+'/gallery">'+(p.published?'Publish changes':'Build gallery')+'</a></li>').join('')+'</ul>'
-            :'<div class="ov-calm">'+icon('check',18)+'<p>Nothing waiting. '+(live.length?(live.length===1?'1 gallery is':live.length+' galleries are')+' live.':'Upload footage to a project to start its gallery.')+'</p></div>')+
+        '<section class="ov-pane'+land(1)+'" aria-labelledby="ov-drafts"><header class="ov-pane-head"><h2 id="ov-drafts">Galleries to finish</h2><span class="ov-count">'+(waiting.length||'')+'</span><a class="textlink" href="#galleries">All galleries</a></header>'+
+          (waiting.length?'<ul class="ov-rows">'+waiting.slice(0,4).map(p=>'<li><a class="ov-thumb'+(p.cover||p.posterId?'':' pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><a class="ov-row-main" href="#project/'+esc(p.id)+'/gallery"><span class="ov-state'+(p.published?' live':'')+'">'+(p.published?'Live · Unpublished changes':'Draft')+'</span><b>'+esc(p.title)+'</b><small>'+esc(p.client)+(p.published?'':' · '+plural(p.count,'file')+' ready to place')+'</small></a><a class="secondary small" href="#project/'+esc(p.id)+'/gallery">'+(p.published?'Publish changes':'Build gallery')+'</a></li>').join('')+'</ul>'
+            :'<div class="ov-calm ov-line">'+icon('check',16)+'<p>Nothing waiting. '+(live.length?(live.length===1?'1 gallery is':live.length+' galleries are')+' live.':'Upload footage to a project to start its gallery.')+'</p></div>')+
         '</section>'+
       '</div>'+
       '<section class="ov-metrics'+land(2)+'" aria-labelledby="ov-metrics-title"><header class="ov-metrics-head"><h2 id="ov-metrics-title">Your numbers</h2><span class="subtle">Last 30 days</span><button type="button" class="ov-add" data-add-metric popovertarget="ov-metric-menu" aria-expanded="false" aria-label="Choose overview metrics">'+icon('plus',16)+'<span>Add metric</span></button><div class="ov-menu" id="ov-metric-menu" popover data-metric-menu></div></header>'+
-        '<div class="ov-tiles" data-tiles aria-busy="true"><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div><div class="ov-tile ov-skel"></div></div>'+
-        '<div class="ov-calm ov-metrics-empty" data-metrics-empty hidden>'+icon('grid',18)+'<p>No metrics on your overview. <button type="button" class="textlink">Choose what to show</button></p></div>'+
+        '<div class="ov-strip" data-tiles data-n="4" aria-busy="true"><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div></div>'+
+        '<div class="ov-calm ov-line ov-metrics-empty" data-metrics-empty hidden>'+icon('grid',16)+'<p>No metrics on your overview. <button type="button" class="textlink">Choose what to show</button></p></div>'+
         '<div class="ov-metric" aria-label="Booked revenue" data-metric hidden></div></section>'+
       '<section class="ov-recent'+land(3)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
         (all>3?'<div class="filter-row"><div class="searchbox">'+icon('search')+'<input type="search" placeholder="Search project or client…" aria-label="Search project or client"></div></div>':'')+
@@ -176,9 +176,9 @@ async function loadToday(root:HTMLElement){
     const {followups}=await api<{followups:Due[]}>('crm/overview')
     const t=todayKey(),due=followups.filter(f=>f.due<=t),next=followups.find(f=>f.due>t)
     if(!box)return
-    if(count)count.textContent=String(due.length)
+    if(count)count.textContent=due.length?String(due.length):''
     box.innerHTML=due.length?'<ul class="ov-rows">'+due.slice(0,5).map(f=>'<li><span class="due '+(f.due<t?'overdue':'today')+'">'+icon('calendar',14)+(f.due<t?'Overdue':'Today')+'</span><a class="ov-row-main" href="'+(f.opportunity?'#crm/job/'+esc(f.opportunity):'#crm/client/'+esc(f.client))+'"><b>'+esc(f.action)+'</b><small>'+esc(f.clientName)+(f.opportunityTitle?' · '+esc(f.opportunityTitle):'')+'</small></a>'+icon('chevron',16)+'</li>').join('')+'</ul>'
-      :'<div class="ov-calm">'+icon('check',18)+'<p>You’re caught up. No replies due today.'+(next?' Next: <a class="textlink" href="'+(next.opportunity?'#crm/job/'+esc(next.opportunity):'#crm/client/'+esc(next.client))+'">'+esc(next.action)+'</a> for '+esc(next.clientName)+'.':'')+'</p></div>'
+      :'<div class="ov-calm ov-line">'+icon('check',16)+'<p>You’re caught up. No replies due today.'+(next?' Next: <a class="textlink" href="'+(next.opportunity?'#crm/job/'+esc(next.opportunity):'#crm/client/'+esc(next.client))+'">'+esc(next.action)+'</a> for '+esc(next.clientName)+'.':'')+'</p></div>'
   }catch{if(box)box.innerHTML='<p class="quiet small-quiet">Couldn’t load follow-ups. <a class="textlink" href="#crm">Open Clients</a></p>'}
   finally{box?.removeAttribute('aria-busy')}
 }

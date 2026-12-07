@@ -1,10 +1,11 @@
 export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;duration:number;poster:boolean;preview:boolean}
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
 export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;items:number;token:string;downloads:boolean;updated:number;count:number}
-export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string}
+export interface Note {id:string;reaction:string;label:string;message:string;name:string;created:number}
+export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
 export interface Studio {workspace:Workspace;projects:Project[];used:number;limit:number;pending:number}
-export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[]}
+export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[];expires?:string;hearts?:string[]}
 const entities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
 export const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>entities[c])
 const strokes:Record<string,string>={
@@ -28,6 +29,7 @@ const strokes:Record<string,string>={
   mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   note:'<path d="M5 3h10l4 4v14H5zM9 9h6M9 13h6M9 17h4"/>',
   chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  heart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
   columns:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',
   flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',

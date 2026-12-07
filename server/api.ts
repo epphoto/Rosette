@@ -5,6 +5,7 @@ import { editorial, fileAction, gallery, initFile, media, owned, ownerFile, proj
 import { localPut } from './storage.ts'
 import { crm } from './crm.ts'
 import { joinWaitlist } from './waitlist.ts'
+import { galleryAction } from './replies.ts'
 // Writes must come from Rosette's own pages. With APP_ORIGIN set, that exact origin; without it
 // (e.g. a Vercel deployment on several domains), the host the browser addressed this request to.
 function sameOrigin(req:Request){
@@ -36,6 +37,7 @@ export async function handle(req:Request):Promise<Response>{
     }
     if(route==='media'&&method==='GET')return await media(req,id,action)
     if(route==='serve'&&method==='GET')return await serve(req,id)
+    if(route==='gallery'&&action)return await galleryAction(req,id,action,clientIp(req))
     if(route==='gallery'&&method==='GET')return await gallery(id)
     if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req),clientIp(req))
     if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))

@@ -118,6 +118,78 @@ test('two creator workspaces, a signed-out client, and private media lifecycle',
     const live=await ok(Promise.resolve(res));assert.equal(live.draft.coverFile,s);assert.deepEqual(live.draft.coverFocus,{x:50,y:22.3})
     const g=await ok(request('/api/gallery/'+live.token));assert.equal(g.coverFile,s);assert.deepEqual(g.coverFocus,{x:50,y:22.3})
   })
+  await t.test('clients heart photos, send a note, download all, and the link closes on its date',async()=>{
+    const {query}=await import('../server/db.ts'),{sendDueEmails}=await import('../server/replies.ts'),{crc32}=await import('node:zlib')
+    const cur=await get()
+    const live=await ok(edit('publish',{revision:cur.revision,draft:{message:'',featured:'',sections:[{name:'Films',items:[f]},{name:'Social',items:[s]}]}}))
+    const base='/api/gallery/'+live.token
+    // Hearts: only on files in the live gallery, shared by everyone with the link, and saying it twice changes nothing.
+    assert.equal((await request(base+'/heart','POST','',{file:privateB,on:true})).status,404)
+    assert.deepEqual((await ok(request(base+'/heart','POST','',{file:s,on:true}))).hearts,[s])
+    assert.deepEqual((await ok(request(base+'/heart','POST','',{file:s,on:true}))).hearts,[s])
+    assert.deepEqual((await ok(request(base+'/heart','POST','',{file:f,on:false}))).hearts,[s])
+    assert.deepEqual((await ok(request(base))).hearts,[s])
+    // A note: a reaction sends at once, words follow on the same note, and only with that note's ticket.
+    assert.equal((await request(base+'/note','POST','',{reaction:'nope'})).status,400)
+    const note=await ok(request(base+'/note','POST','',{reaction:'love'}))
+    await ok(request(base+'/note','POST','',{edit:note.edit,message:'The last one made me cry',name:'Sarah'}))
+    assert.equal((await request(base+'/note','POST','',{edit:'forged.ticket',message:'x'})).status,403)
+    const seen=await get()
+    assert.deepEqual(seen.hearts,[s]);assert.equal(seen.notes.length,1)
+    assert.deepEqual([seen.notes[0].label,seen.notes[0].message,seen.notes[0].name],['Love them','The last one made me cry','Sarah'])
+    // Download all: off until the creator allows downloads; then one zip, in section folders, exactly as long as promised.
+    await ok(edit('downloads',{enabled:false}));assert.equal((await request(base+'/zip')).status,403)
+    await ok(edit('downloads',{enabled:true}))
+    const unzip=(buf:Buffer)=>{
+      const end=buf.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06])),count=buf.readUInt16LE(end+10)
+      let at=buf.readUInt32LE(end+16);const out:string[]=[]
+      for(let i=0;i<count;i++){
+        const crc=buf.readUInt32LE(at+16),size=buf.readUInt32LE(at+24),nl=buf.readUInt16LE(at+28),xl=buf.readUInt16LE(at+30),cl=buf.readUInt16LE(at+32),local=buf.readUInt32LE(at+42)
+        const name=buf.subarray(at+46,at+46+nl).toString(),start=local+30+buf.readUInt16LE(local+26)+buf.readUInt16LE(local+28)
+        assert.equal(crc32(buf.subarray(start,start+size))>>>0,crc,name);out.push(name+':'+size);at+=46+nl+xl+cl
+      }
+      return out
+    }
+    const all=await request(base+'/zip');assert.equal(all.status,200);assert.match(all.headers.get('content-disposition')||'',/Coast Run\.zip"; filename\*=UTF-8/)
+    const zipped=Buffer.from(await all.arrayBuffer());assert.equal(zipped.length,Number(all.headers.get('content-length')))
+    assert.deepEqual(unzip(zipped),['Films/Coast film.mp4:'+film.length,'Social/Vertical cut.mp4:'+social.length])
+    assert.deepEqual(unzip(Buffer.from(await (await request(base+'/zip?loved=1')).arrayBuffer())),['Vertical cut.mp4:'+social.length])
+    // The creator hears about it once things go quiet: nothing yet, then one digest.
+    const mails=async()=>{try{return (await readdir(join(dir,'mail'))).filter(n=>n.endsWith('.txt'))}catch{return []}}
+    const clear=async()=>{for(const n of await readdir(join(dir,'mail')).catch(()=>[] as string[]))await rm(join(dir,'mail',n))}
+    await clear();await sendDueEmails();assert.equal((await mails()).length,0)
+    await query('UPDATE hearts SET created=created-700000');await query('UPDATE notes SET created=created-700000')
+    await sendDueEmails()
+    const digest=await mails();assert.equal(digest.length,1)
+    const text=await readFile(join(dir,'mail',digest[0]),'utf8')
+    assert.match(text,/To: a@test\.example/);assert.match(text,/ loved 1 photo and sent you a note · Coast Run/);assert.match(text,/The last one made me cry \(Sarah\)/)
+    await clear();await sendDueEmails();assert.equal((await mails()).length,0)
+    // Closing date: must be after today; setting one never fires a reminder that was already due.
+    const day=(n:number)=>{const d=new Date(Date.now()+n*86400000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
+    const close=(n:number,email='client@test.example')=>edit('expiry',{day:day(n),at:new Date(day(n)+'T23:59:59.999').getTime(),email})
+    assert.equal((await close(-1)).status,400)
+    assert.equal((await edit('expiry',{day:day(5),at:Date.now()+999*86400000,email:''})).status,400)
+    const closing=await ok(close(3));assert.equal(closing.expires,day(3));assert.equal(closing.reminderEmail,'client@test.example')
+    assert.match((await ok(request(base))).expires,/^\d{4}-/)
+    await sendDueEmails();assert.equal((await mails()).length,0)
+    // The last-day reminder goes to the client (from the studio, replies to the studio), with a heads-up to the creator.
+    await query('UPDATE projects SET expires_at=? WHERE id=?',[Date.now()+20*3600000,p])
+    await sendDueEmails()
+    const sent=await Promise.all((await mails()).map(n=>readFile(join(dir,'mail',n),'utf8')))
+    assert.equal(sent.length,2)
+    assert.ok(sent.some(m=>/To: client@test\.example/.test(m)&&/closes tomorrow/.test(m)&&/Download all/.test(m)&&m.includes('/g/'+live.token)))
+    assert.ok(sent.some(m=>/To: a@test\.example/.test(m)&&/We sent client@test\.example a last reminder/.test(m)))
+    await clear();await sendDueEmails();assert.equal((await mails()).length,0)
+    // Once closed: the page, its files, hearts and the zip all stop, with words the client understands.
+    await query('UPDATE projects SET expires_at=? WHERE id=?',[Date.now()-1000,p])
+    const gone=await request(base);assert.equal(gone.status,410);assert.match((await gone.json()).error,/closed on .*\. Contact .* if you still need your files/)
+    assert.equal((await request('/api/media/'+s+'/original?gallery='+live.token)).status,410)
+    assert.equal((await request(base+'/zip')).status,410)
+    assert.equal((await request(base+'/heart','POST','',{file:s,on:true})).status,410)
+    assert.equal((await get()).expired,true)
+    // Clearing the date reopens it.
+    await ok(edit('expiry',{day:''}));await ok(request(base))
+  })
   await t.test('sign-out, one-use password recovery, and session invalidation',async()=>{
     await ok(request('/api/auth/signout','POST',B,{}));assert.equal((await request('/api/projects','GET',B)).status,401)
     await ok(request('/api/auth/forgot','POST','',{email:'a@test.example'}))
