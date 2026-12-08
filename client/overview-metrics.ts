@@ -8,9 +8,11 @@ export interface Stats { days: number, currency: string, current: Period, previo
 
 export const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
   { id: 'revenue', label: 'Booked revenue', hint: 'Value of jobs booked' },
-  { id: 'completed', label: 'Jobs completed', hint: 'Galleries delivered to clients' },
-  { id: 'conversion', label: 'Inquiry conversion', hint: 'Inquiries that became bookings' },
-  { id: 'average', label: 'Average job value', hint: 'Booked value per priced job' },
+  // Counts first publications (delivered_at). Republishing changes to a live gallery doesn't count again.
+  // It isn't called "Jobs completed": publishing a link isn't proof the client received it or the job is done.
+  { id: 'completed', label: 'Galleries published', hint: 'Galleries published for the first time in this period. Publishing changes later doesn’t count again.' },
+  { id: 'conversion', label: 'Inquiry conversion', hint: 'Of the inquiries received in this period, the share booked so far' },
+  { id: 'average', label: 'Average job value', hint: 'Booked value per booked job with a price, in this period' },
   { id: 'chart', label: 'Revenue chart', hint: 'Booked revenue by day and service' },
 ]
 
@@ -33,10 +35,13 @@ export function tile(id: WidgetId, s: Stats, removable = true) {
   const { current: c, previous: p, days, currency } = s
   const w = WIDGETS.find(x => x.id === id)!
   let value = '', foot = ''
-  if (id === 'revenue') { value = money(c.revenue, currency); foot = change(c.revenue, p.revenue, days) }
-  if (id === 'completed') { value = c.completed.toLocaleString(); foot = change(c.completed, p.completed, days) }
-  if (id === 'conversion') { const r = rate(c); value = r === null ? '—' : (r * 100).toFixed(r * 100 % 1 ? 1 : 0) + '%'; foot = change(r, rate(p), days, true) }
-  if (id === 'average') { const a = average(c); value = a === null ? '—' : money(Math.round(a), currency); foot = change(a, average(p), days) }
+  // A real zero and an unavailable value read differently: each footer says why the number is what it is.
+  const why = (t: string) => '<span class="ov-delta-none">' + t + '</span>'
+  const unpriced = c.booked - c.priced
+  if (id === 'revenue') { value = money(c.revenue, currency); foot = !c.booked ? why('No jobs booked in this period') : !c.revenue ? why(c.booked + ' booked, no price set') : change(c.revenue, p.revenue, days) + (unpriced > 0 ? ' · ' + unpriced + ' without a price' : '') }
+  if (id === 'completed') { value = c.completed.toLocaleString(); foot = c.completed ? change(c.completed, p.completed, days) : why('No galleries published in this period') }
+  if (id === 'conversion') { const r = rate(c); value = r === null ? '—' : (r * 100).toFixed(r * 100 % 1 ? 1 : 0) + '%'; foot = r === null ? why('No inquiries in this period') : why(c.converted + ' of ' + c.inquiries + ' ' + (c.inquiries === 1 ? 'inquiry' : 'inquiries') + ' booked') }
+  if (id === 'average') { const a = average(c); value = a === null ? '—' : money(Math.round(a), currency); foot = a === null ? why(c.booked ? 'Booked jobs have no price yet' : 'No priced bookings in this period') : change(a, average(p), days) }
   // One cell of the shared strip: label, then the number, then how it compares (or why there's no comparison).
   return '<article class="ov-kpi" data-widget="' + id + '"><h3 title="' + esc(w.hint) + '">' + esc(w.label) + '</h3><b>' + esc(value) + '</b>' +
     '<p class="ov-kpi-foot">' + foot + '</p>' + (removable ?
@@ -44,6 +49,8 @@ export function tile(id: WidgetId, s: Stats, removable = true) {
 }
 
 async function showChart(host: HTMLElement, on: boolean) {
+  // The chart's code loads only when it's shown (it's off on the Overview until a studio adds it).
+  if (!on && !host.childElementCount) { host.hidden = true; return }
   const m = await import('./metric.tsx')
   if (on) { host.hidden = false; await m.mountBookedRevenue(host) } else { m.unmountBookedRevenue(); host.hidden = true; host.innerHTML = '' }
 }

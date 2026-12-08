@@ -1,6 +1,8 @@
 import { api, brand, busyForm, bytes, confirmDialog, copyLink, dateText, dialog, esc, icon, initials, mediaPath, message, notify, smallImage } from './ui.ts'
 import type { Detail, Project, Studio, Workspace } from './ui.ts'
 import { clearTasks, queueHTML } from './uploads.ts'
+import { isDark, toggleTheme } from './theme.ts'
+import { versionLine } from './versions.ts'
 
 // Breadcrumb trail in the top bar. Views deeper than a top-level tab replace it with their own trail.
 export function setCrumbs(trail:[string,string][],from?:Element){
@@ -15,7 +17,7 @@ export function shell(root:HTMLElement,s:Studio,tab:string){
   const w=s.workspace
   const link=(dest:string,name:string,i:string)=>'<a href="#'+dest+'" class="nav-item '+(tab===dest?'active':'')+'" '+(tab===dest?'aria-current="page"':'')+'>'+icon(i)+'<span>'+name+'</span></a>'
   const avatar=w.logo?'<img src="'+esc(w.logo)+'" alt="">':esc(initials(w.name))
-  root.innerHTML='<a class="skip-link" href="#studio-main">Skip to content</a><div class="studio"><aside class="sidebar" id="workspace-nav"><a class="brand-link" href="#overview">'+brand()+'</a><div class="workspace-name"><span class="avatar">'+avatar+'</span><div><b>'+esc(w.name)+'</b><button type="button" class="storage-line" data-storage aria-label="View storage usage" aria-describedby="storage-line-text" aria-haspopup="dialog"><small id="storage-line-text">'+bytes(s.used)+(s.limit?' of '+bytes(s.limit):'')+' stored</small></button></div></div><nav aria-label="Workspace navigation">'+link('overview','Overview','grid')+link('calendar','Calendar','calendar')+link('projects','Projects','folder')+link('galleries','Galleries','layers')+link('crm','Clients','users').replace('href="#crm"','href="#crm/clients"')+link('analytics','Analytics','chart')+'</nav><div class="sidebar-end">'+link('settings','Settings','settings')+'<button data-logout class="nav-item">'+icon('exit')+'Sign out</button></div></aside><button class="nav-scrim" type="button" tabindex="-1" aria-label="Close navigation"></button><div class="studio-pane"><header class="topbar"><a class="mobile-wordmark" href="#overview" aria-label="Rosette studio overview">'+brand()+'</a><button class="icon mobile-nav" aria-label="Open navigation" aria-controls="workspace-nav" aria-expanded="false">'+icon('menu')+'</button><nav class="breadcrumb" aria-label="Breadcrumb"></nav><a class="account-link" href="#settings" aria-label="Open settings"><span class="top-avatar">'+avatar+'</span></a></header><main id="studio-main" tabindex="-1"></main></div></div>'
+  root.innerHTML='<a class="skip-link" href="#studio-main">Skip to content</a><div class="studio"><aside class="sidebar" id="workspace-nav"><a class="brand-link" href="#overview">'+brand()+'</a><div class="workspace-name"><span class="avatar">'+avatar+'</span><div><b>'+esc(w.name)+'</b><button type="button" class="storage-line" data-storage aria-label="View storage usage" aria-describedby="storage-line-text" aria-haspopup="dialog"><small id="storage-line-text">'+bytes(s.used)+(s.limit?' of '+bytes(s.limit):'')+' stored</small></button></div></div><nav aria-label="Workspace navigation">'+link('overview','Overview','grid')+link('calendar','Calendar','calendar')+link('projects','Projects','folder')+link('galleries','Galleries','layers')+link('crm','Clients','users').replace('href="#crm"','href="#crm/clients"')+link('analytics','Analytics','chart')+'</nav><div class="sidebar-end"><button type="button" class="nav-item theme-toggle" role="switch" aria-checked="'+isDark()+'" data-theme-toggle>'+icon('moon')+'<span>Dark mode</span><i class="mini-switch" aria-hidden="true"></i></button>'+link('settings','Settings','settings')+'<button data-logout class="nav-item">'+icon('exit')+'Sign out</button></div></aside><button class="nav-scrim" type="button" tabindex="-1" aria-label="Close navigation"></button><div class="studio-pane"><header class="topbar"><a class="mobile-wordmark" href="#overview" aria-label="Rosette studio overview">'+brand()+'</a><button class="icon mobile-nav" aria-label="Open navigation" aria-controls="workspace-nav" aria-expanded="false">'+icon('menu')+'</button><nav class="breadcrumb" aria-label="Breadcrumb"></nav><a class="account-link" href="#settings" aria-label="Open settings"><span class="top-avatar">'+avatar+'</span></a></header><main id="studio-main" tabindex="-1"></main></div></div>'
   setCrumbs(tab==='overview'?[['Overview','#overview']]:[['Overview','#overview'],[names[tab]||'Project','#'+tab]],root)
   const studio=root.querySelector('.studio')!,main=root.querySelector<HTMLElement>('#studio-main')!
   const menu=root.querySelector<HTMLButtonElement>('.mobile-nav')!
@@ -34,6 +36,7 @@ export function shell(root:HTMLElement,s:Studio,tab:string){
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&studio.classList.contains('menu-open'))setMenu(false)})
   root.querySelector('.sidebar nav')!.addEventListener('click',()=>{if(studio.classList.contains('menu-open'))setMenu(false)})
   root.querySelector('[data-storage]')!.addEventListener('click',()=>{void import('./storage.ts').then(m=>m.storagePanel())})
+  root.querySelector('[data-theme-toggle]')!.addEventListener('click',toggleTheme)
   root.querySelector('[data-logout]')!.addEventListener('click',async()=>{try{await api('auth/signout','POST',{});clearTasks();location.assign('/#signin')}catch{notify('Could not sign out. Try again.')}})
   return main
 }
@@ -75,12 +78,12 @@ export function projectForm(p:Project|Detail|null,onSave:(id:string)=>void,opts:
 // Project art: the uploaded cover, else a poster frame from the project's own footage, else initials.
 const art=(p:Project)=>p.cover?'<img src="'+esc(p.cover)+'" alt="">':p.posterId?'<img src="'+mediaPath(p.posterId,'poster')+'" alt="">':'<span class="project-monogram">'+esc(initials(p.title))+'</span>'
 function card(p:Project){
-  return '<a href="#project/'+esc(p.id)+'/files" class="project-card"><div class="project-art '+(p.cover||p.posterId?'':'pattern')+'">'+art(p)+'<span class="status '+(p.published?'live':'')+'">'+(p.published?'Published':'Private')+'</span></div><div class="project-meta"><h3>'+esc(p.title)+'</h3><p>'+esc(p.client)+'</p><div><span>'+icon('file',14)+plural(p.count,'file')+'</span><span>'+dateText(p.date)+'</span></div></div></a>'
+  return '<a href="#project/'+esc(p.id)+'/files" class="project-card"><div class="project-art '+(p.cover||p.posterId?'':'pattern')+'">'+art(p)+'<span class="status '+(p.published?(p.pending?'pending':'live'):'')+'">'+(p.published?(p.pending?'Live · changes in draft':'Live'):'Private draft')+'</span></div><div class="project-meta"><h3>'+esc(p.title)+'</h3><p>'+esc(p.client)+'</p><div><span>'+icon('file',14)+plural(p.count,'file')+'</span><span>'+dateText(p.date)+'</span></div></div></a>'
 }
 // Galleries are managed as deliveries: link, downloads and a way straight back into the builder.
 function galleryRow(p:Project){
   const url=location.origin+'/g/'+p.token
-  return '<li class="gallery-row"><a class="gallery-thumb '+(p.cover||p.posterId?'':'pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><div class="gallery-info"><a href="#project/'+esc(p.id)+'/gallery"><b>'+esc(p.title)+'</b></a><small>'+esc(p.client)+' · '+plural(p.items,'item')+' in gallery'+(p.published?' · Downloads '+(p.downloads?'on':'off'):'')+'</small>'+(p.published?'<span class="status '+(p.pending?'pending':'live')+'">'+(p.pending?'Live · unpublished changes':'Live · up to date')+'</span>':'')+'</div><div class="gallery-actions">'+(p.published?'<button class="secondary small" data-copy="'+esc(url)+'">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open</a><a class="plain" href="#project/'+esc(p.id)+'/gallery">Edit gallery</a>':(p.count?'<a class="primary small" href="#project/'+esc(p.id)+'/gallery">Build gallery</a>':'<a class="secondary small" href="#project/'+esc(p.id)+'/files">'+icon('upload',14)+'Upload footage</a>'))+'</div></li>'
+  return '<li class="gallery-row"><a class="gallery-thumb '+(p.cover||p.posterId?'':'pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><div class="gallery-info"><a href="#project/'+esc(p.id)+'/gallery"><b>'+esc(p.title)+'</b></a><small>'+esc(p.client)+(p.published?' · Downloads '+(p.downloads?'on':'off'):'')+'</small><small class="version-line">'+esc(versionLine(p.summary))+'</small>'+(p.published?'<span class="status '+(p.pending?'pending':'live')+'">'+(p.pending?'Live · unpublished changes':'Live · up to date')+'</span>':'')+'</div><div class="gallery-actions">'+(p.published?'<button class="secondary small" data-copy="'+esc(url)+'">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open live gallery</a><a class="plain" href="#project/'+esc(p.id)+'/gallery">'+(p.pending?'Review changes':'Edit gallery')+'</a>':(p.count?'<a class="primary small" href="#project/'+esc(p.id)+'/gallery">Build gallery</a>':'<a class="secondary small" href="#project/'+esc(p.id)+'/files">'+icon('upload',14)+'Upload files</a>'))+'</div></li>'
 }
 
 type Due={id:string,action:string,due:string,client:string,clientName:string,opportunity:string,opportunityTitle:string}
@@ -98,12 +101,12 @@ export function dashboard(root:HTMLElement,s:Studio,tab:string){
   const output=root.querySelector<HTMLElement>('#project-list')!
   function render(term=''){
     if(!list.length){
-      output.innerHTML='<div class="empty-project"><div class="empty-art">'+icon(galleries?'layers':'folder',37)+'</div><h2>'+(galleries?'No galleries yet':'Your first project starts here')+'</h2><p>'+(galleries?'Upload footage to a project, then build its gallery. Drafts and live galleries both show up here.':'Create a project to upload footage, organize edits, and deliver a client gallery.')+'</p>'+(galleries?'<a href="#projects" class="secondary">Open projects</a>':'<button class="primary" data-create>'+icon('plus',16)+'Create your first project</button>')+'</div>'
+      output.innerHTML='<div class="empty-project"><div class="empty-art">'+icon(galleries?'layers':'folder',37)+'</div><h2>'+(galleries?'No galleries yet':'Your first project starts here')+'</h2><p>'+(galleries?'Upload files to a project, then build its gallery. Drafts and live galleries both show up here.':'Create a project to upload photos or footage, organize edits, and deliver a client gallery.')+'</p>'+(galleries?'<a href="#projects" class="secondary">Open projects</a>':'<button class="primary" data-create>'+icon('plus',16)+'Create your first project</button>')+'</div>'
       return
     }
     const hit=(p:Project)=>(p.title+' '+p.client).toLowerCase().includes(term.toLowerCase())
     if(galleries){
-      const groups:[string,Project[]][]=[['Live',live.filter(hit)],['Drafts',drafts.filter(hit)],['Needs footage',empty.filter(hit)]]
+      const groups:[string,Project[]][]=[['Live',live.filter(hit)],['Drafts',drafts.filter(hit)],['Needs files',empty.filter(hit)]]
       output.innerHTML=groups.every(g=>!g[1].length)?'<p class="quiet">No matching galleries.</p>':groups.filter(g=>g[1].length).map(([name,ps])=>'<div class="section-title"><h2>'+name+'</h2><span class="subtle">'+ps.length+'</span></div><ul class="gallery-list">'+ps.map(galleryRow).join('')+'</ul>').join('')
       return
     }
@@ -116,7 +119,7 @@ export function dashboard(root:HTMLElement,s:Studio,tab:string){
 function wireList(root:HTMLElement){
   root.addEventListener('click',async e=>{
     const t=e.target as Element
-    if(t.closest('[data-create]'))projectForm(null,id=>{notify('Project created. Upload your footage to get started.');location.hash='project/'+id+'/files'})
+    if(t.closest('[data-create]'))projectForm(null,id=>{notify('Project created. Upload your photos or footage to get started.');location.hash='project/'+id+'/files'})
     const copy=t.closest<HTMLButtonElement>('[data-copy]')
     if(copy)void copyLink(copy.dataset.copy!)
   })
@@ -145,18 +148,18 @@ function overview(root:HTMLElement,s:Studio){
       '<div class="ov-priority">'+
         '<section class="ov-pane'+land(0)+'" aria-labelledby="ov-today"><header class="ov-pane-head"><h2 id="ov-today">Needs you today</h2><span class="ov-count" data-due-count aria-label="Follow-ups due"></span><a class="textlink" href="#crm">All follow-ups</a></header><div data-today aria-busy="true"><ul class="ov-rows" aria-hidden="true"><li class="ov-skel"></li><li class="ov-skel"></li></ul></div></section>'+
         '<section class="ov-pane'+land(1)+'" aria-labelledby="ov-drafts"><header class="ov-pane-head"><h2 id="ov-drafts">Galleries to finish</h2><span class="ov-count">'+(waiting.length||'')+'</span><a class="textlink" href="#galleries">All galleries</a></header>'+
-          (waiting.length?'<ul class="ov-rows">'+waiting.slice(0,4).map(p=>'<li><a class="ov-thumb'+(p.cover||p.posterId?'':' pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><a class="ov-row-main" href="#project/'+esc(p.id)+'/gallery"><span class="ov-state'+(p.published?' live':'')+'">'+(p.published?'Live · Unpublished changes':'Draft')+'</span><b>'+esc(p.title)+'</b><small>'+esc(p.client)+(p.published?'':' · '+plural(p.count,'file')+' ready to place')+'</small></a><a class="secondary small" href="#project/'+esc(p.id)+'/gallery">'+(p.published?'Publish changes':'Build gallery')+'</a></li>').join('')+'</ul>'
-            :'<div class="ov-calm ov-line">'+icon('check',16)+'<p>Nothing waiting. '+(live.length?(live.length===1?'1 gallery is':live.length+' galleries are')+' live.':'Upload footage to a project to start its gallery.')+'</p></div>')+
+          (waiting.length?'<ul class="ov-rows">'+waiting.slice(0,4).map(p=>'<li><a class="ov-thumb'+(p.cover||p.posterId?'':' pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><a class="ov-row-main" href="#project/'+esc(p.id)+'/gallery"><span class="ov-state'+(p.published?' live':'')+'">'+(p.published?'Live · unpublished changes':'Draft')+'</span><b>'+esc(p.title)+'</b><small>'+esc(p.client)+' · '+(p.published?esc(versionLine(p.summary)):plural(p.count,'file')+' ready to place')+'</small></a><a class="secondary small" href="#project/'+esc(p.id)+'/gallery">'+(p.published?'Publish changes':'Build gallery')+'</a></li>').join('')+'</ul>'
+            :'<div class="ov-calm ov-line">'+icon('check',16)+'<p>Nothing waiting. '+(live.length?(live.length===1?'1 gallery is':live.length+' galleries are')+' live.':'Upload files to a project to start its gallery.')+'</p></div>')+
         '</section>'+
       '</div>'+
-      '<section class="ov-metrics'+land(2)+'" aria-labelledby="ov-metrics-title"><header class="ov-metrics-head"><h2 id="ov-metrics-title">Your numbers</h2><span class="subtle">Last 30 days</span><button type="button" class="ov-add" data-add-metric popovertarget="ov-metric-menu" aria-expanded="false" aria-label="Choose overview metrics">'+icon('plus',16)+'<span>Add metric</span></button><div class="ov-menu" id="ov-metric-menu" popover data-metric-menu></div></header>'+
+      '<section class="ov-recent'+land(2)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
+        (all>3?'<div class="filter-row"><div class="searchbox">'+icon('search')+'<input type="search" placeholder="Search project or client…" aria-label="Search project or client"></div></div>':'')+
+        '<div id="project-list"></div></section>'+
+      '<section class="ov-metrics'+land(3)+'" aria-labelledby="ov-metrics-title"><header class="ov-metrics-head"><h2 id="ov-metrics-title">Your numbers</h2><span class="subtle">Last 30 days</span><button type="button" class="ov-add" data-add-metric popovertarget="ov-metric-menu" aria-expanded="false" aria-label="Choose overview metrics">'+icon('plus',16)+'<span>Add metric</span></button><div class="ov-menu" id="ov-metric-menu" popover data-metric-menu></div></header>'+
         '<div class="ov-strip" data-tiles data-n="4" aria-busy="true"><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div><div class="ov-kpi ov-kpi-skel"></div></div>'+
         '<div class="ov-calm ov-line ov-metrics-empty" data-metrics-empty hidden>'+icon('grid',16)+'<p>No metrics on your overview. <button type="button" class="textlink">Choose what to show</button></p></div>'+
-        '<div class="ov-metric" aria-label="Booked revenue" data-metric hidden></div></section>'+
-      '<section class="ov-recent'+land(3)+'" aria-labelledby="ov-recent"><div class="section-title"><h2 id="ov-recent">Recent projects</h2>'+(all>6?'<a class="textlink" href="#projects">View all</a>':'')+'</div>'+
-        (all>3?'<div class="filter-row"><div class="searchbox">'+icon('search')+'<input type="search" placeholder="Search project or client…" aria-label="Search project or client"></div></div>':'')+
-        '<div id="project-list"></div></section>'
-    :'<div class="first-project'+land(0)+'"><div class="empty-project"><div class="empty-art">'+icon('folder',37)+'</div><h2>Your first project starts here</h2><p>Create a project to upload footage, organize edits, and deliver a client gallery.</p><button class="primary" data-create>'+icon('plus',16)+'Create your first project</button></div></div>')+
+        '<div class="ov-metric" aria-label="Booked revenue" data-metric hidden></div></section>'
+    :'<div class="first-project'+land(0)+'"><div class="empty-project"><div class="empty-art">'+icon('folder',37)+'</div><h2>Your first project starts here</h2><p>Create a project to upload photos or footage, organize edits, and deliver a client gallery.</p><button class="primary" data-create>'+icon('plus',16)+'Create your first project</button></div></div>')+
   '</div>'
   const output=root.querySelector<HTMLElement>('#project-list')
   const render=(term='')=>{
@@ -207,18 +210,34 @@ const PRESETS=['#c8324a','#9a5b13','#26785a','#2468c9','#5b4bc4','#2b2019']
 // Branding typed but not saved survives a trip away, so "Go back" really brings it back.
 let unsavedBrand:{name:string,accent:string}|null=null
 export function settings(root:HTMLElement,w:Workspace,refresh:()=>void,projects:Project[]=[]){
-  // Preview with the creator's own work when there is any; the sample film only stands in until then.
-  const own=projects.find(p=>p.cover||p.posterId)
-  const heroSrc=own?(own.cover||mediaPath(own.posterId,'poster')):'/sample/film.jpg',heroTitle=own?own.title:'Pacific Coast Run'
+  // Preview with the creator's own work: a live gallery first, else any project with a picture. Its medium (photos or
+  // film) sets the words and actions, as the client gallery would. A new studio picks a Photo or Film sample instead.
+  const pictured=(p:Project)=>!!(p.cover||p.posterId)
+  const own=projects.find(p=>p.published&&pictured(p))||projects.find(pictured)
+  const counts=own?(own.summary.live||own.summary.draft):null
+  const ownMedium:'photo'|'film'=counts&&counts.videos>counts.photos?'film':'photo'
+  const SAMPLES={photo:{src:'/sample/photo-coast.jpg',title:'Big Sur portraits'},film:{src:'/sample/film.jpg',title:'Pacific Coast Run'}}
   root.innerHTML=settingsHead('brand')+'<div class="settings-grid"><form class="form settings-card"><h2>Studio identity</h2><label>Business name<input name="name" value="'+esc(w.name)+'" required maxlength="100"></label><label>Studio logo <small>JPEG, PNG or WebP. Shown at the top of every gallery.</small><input name="image" type="file" accept="image/jpeg,image/png,image/webp"></label>'+(w.logo?'<label class="check-line"><input name="remove" type="checkbox">Remove studio logo</label>':'')+
-    '<fieldset class="accent-field"><legend>Accent color</legend><div class="accent-row"><input type="color" name="accent" value="'+esc(w.accent)+'" aria-label="Pick accent color"><input name="hex" value="'+esc(w.accent)+'" maxlength="7" pattern="#[0-9a-fA-F]{6}" data-error-format="Use a six-digit hex color, like #c8324a." aria-label="Accent color hex code" spellcheck="false"></div><div class="swatches" role="group" aria-label="Suggested colors">'+PRESETS.map(c=>'<button type="button" class="swatch" data-swatch="'+c+'" style="--swatch:'+c+'" aria-label="Use '+c+'" aria-pressed="false"></button>').join('')+'</div><small>Buttons and highlights in your galleries use this color.</small></fieldset><div class="form-error" role="alert"></div><div class="settings-actions"><button class="primary" type="submit">Save branding</button><span class="subtle" data-dirty aria-live="polite"></span></div></form>'+
-    '<div class="preview-wrap"><span class="subtle">How clients see it</span><div class="brand-preview"><div class="bp-head"><span class="brand-preview-logo">'+(w.logo?'<img alt="" src="'+esc(w.logo)+'">':esc(initials(w.name)))+'</span><b data-bp-name></b><span>All galleries</span></div><div class="bp-hero"><img src="'+esc(heroSrc)+'" alt=""><div><h3>'+esc(heroTitle)+'</h3><span class="bp-btn">'+icon('download',13)+'Download original</span></div></div><p class="bp-welcome">Thank you for a beautiful day. Your film is ready to watch and download.</p></div></div></div>'
+    '<fieldset class="accent-field"><legend>Accent color</legend><div class="accent-row"><input type="color" name="accent" value="'+esc(w.accent)+'" aria-label="Pick accent color"><input name="hex" value="'+esc(w.accent)+'" maxlength="7" pattern="#[0-9a-fA-F]{6}" data-error-format="Use a six-digit hex color, like #c8324a." aria-label="Accent color hex code" spellcheck="false"></div><div class="swatches" role="group" aria-label="Suggested colors">'+PRESETS.map(c=>'<button type="button" class="swatch" data-swatch="'+c+'" style="--swatch:'+c+'" aria-label="Use '+c+'" aria-pressed="false"></button>').join('')+'</div><small>Buttons and highlights in your galleries use this color.</small></fieldset><div class="form-error" role="alert"></div><div class="settings-actions"><button class="primary" type="submit">Save branding</button><span class="subtle" data-dirty aria-live="polite"></span></div><p class="subtle save-explain">Saving updates every gallery right away, including links your clients already have (they see it next time the page loads), and your inquiry form. You don’t need to republish. Until you save, changes show only in this preview.</p></form>'+
+    '<div class="preview-wrap"><div class="preview-wrap-head"><span class="subtle">'+(own?'How clients see “'+esc(own.title)+'”':'How clients see a gallery')+'</span>'+(own?'':'<div class="view-switch" role="group" aria-label="Sample type"><button type="button" data-sample="photo" aria-pressed="true">Photo</button><button type="button" data-sample="film" aria-pressed="false">Film</button></div>')+'</div><div class="brand-preview" data-medium="'+ownMedium+'"></div><small class="subtle">Private preview'+(own?' of your own gallery':' with sample work')+'. Clients see your saved branding.</small></div></div>'
   const f=root.querySelector('form')!,prev=root.querySelector<HTMLElement>('.brand-preview')!
+  let medium:'photo'|'film'=ownMedium,logo=w.logo
+  // Same presentation as the client gallery: cover, the bar with logo, title and studio, the welcome line, the main action.
+  const draw=()=>{
+    const hero=own?(own.cover||mediaPath(own.posterId,'poster')):SAMPLES[medium].src,title=own?own.title:SAMPLES[medium].title
+    const name=String(new FormData(f).get('name')||'')
+    prev.innerHTML='<div class="bp-cover"><img src="'+esc(hero)+'" alt=""></div><div class="bp-bar">'+(logo?'<img class="bp-logo" src="'+esc(logo)+'" alt="">':'<span class="bp-logo bp-initials">'+esc(initials(name||w.name))+'</span>')+'<div><b>'+esc(title)+'</b><small data-bp-name>'+esc(name)+'</small></div></div>'+
+      '<p class="bp-welcome">'+(medium==='film'?'Thank you for a great shoot. Your film is ready to watch and download.':'Thank you for a great shoot. Your photos are ready to view and download.')+'</p><div class="bp-actions"><span class="bp-btn">'+icon(medium==='film'?'play':'download',13)+(medium==='film'?'Watch the film':'Download all photos')+'</span><span class="bp-ghost">'+icon('heart',13)+'Love it</span></div>'
+  }
+  draw()
+  root.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach(b=>b.addEventListener('click',()=>{medium=b.dataset.sample as 'photo'|'film';root.querySelectorAll('[data-sample]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));draw()}))
+  f.querySelector<HTMLInputElement>('[name=image]')!.addEventListener('change',e=>{const file=(e.target as HTMLInputElement).files?.[0];logo=file?URL.createObjectURL(file):w.logo;draw()})
+  f.querySelector<HTMLInputElement>('[name=remove]')?.addEventListener('change',e=>{logo=(e.target as HTMLInputElement).checked?'':w.logo;draw()})
   const color=f.querySelector<HTMLInputElement>('[name=accent]')!,hex=f.querySelector<HTMLInputElement>('[name=hex]')!,dirtyNote=f.querySelector<HTMLElement>('[data-dirty]')!
   let dirty=false
   const markDirty=()=>{dirty=true;dirtyNote.textContent='Unsaved changes'}
   if(unsavedBrand){f.querySelector<HTMLInputElement>('[name=name]')!.value=unsavedBrand.name;color.value=hex.value=unsavedBrand.accent;unsavedBrand=null;markDirty()}
-  const paint=()=>{prev.querySelector('[data-bp-name]')!.textContent=String(new FormData(f).get('name'));prev.style.setProperty('--accent',color.value);f.querySelectorAll<HTMLButtonElement>('[data-swatch]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.swatch===color.value.toLowerCase())))}
+  const paint=()=>{const nm=prev.querySelector('[data-bp-name]');if(nm)nm.textContent=String(new FormData(f).get('name'));const ini=prev.querySelector('.bp-initials');if(ini)ini.textContent=initials(String(new FormData(f).get('name'))||w.name);prev.style.setProperty('--accent',color.value);f.querySelectorAll<HTMLButtonElement>('[data-swatch]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.swatch===color.value.toLowerCase())))}
   color.addEventListener('input',()=>{hex.value=color.value;paint()})
   hex.addEventListener('input',()=>{if(/^#[0-9a-f]{6}$/i.test(hex.value)){color.value=hex.value.toLowerCase();paint()}})
   f.querySelectorAll<HTMLButtonElement>('[data-swatch]').forEach(b=>b.addEventListener('click',()=>{color.value=hex.value=b.dataset.swatch!;paint();markDirty()}))
@@ -233,10 +252,10 @@ export function settings(root:HTMLElement,w:Workspace,refresh:()=>void,projects:
 // Publishing makes the gallery live; it isn't called "delivered", since the client may not know yet.
 export function steps(p:Detail,tab='',pending=!!(p.published&&p.live&&JSON.stringify(p.live)!==JSON.stringify(p.draft))){
   const items=p.draft.sections.reduce((n,s)=>n+s.items.length,0),uploaded=p.files.some(f=>f.state!=='uploading')
-  const st=[{label:'Upload footage',done:uploaded,href:'#project/'+p.id+'/files',tab:'files'},{label:'Build the gallery',done:items>0,href:'#project/'+p.id+'/gallery',tab:'gallery'},{label:'Publish to your client',done:p.published&&!pending,href:'#project/'+p.id+'/gallery',tab:'gallery'}]
+  const st=[{label:'Upload files',done:uploaded,href:'#project/'+p.id+'/files',tab:'files'},{label:'Build the gallery',done:items>0,href:'#project/'+p.id+'/gallery',tab:'gallery'},{label:'Publish to your client',done:p.published&&!pending,href:'#project/'+p.id+'/gallery',tab:'gallery'}]
   const current=st.findIndex(s=>!s.done)
   const next=current<0?'<p class="steps-note">'+icon('check',15)+'Live for your client. <a class="textlink" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">Open the live gallery</a></p>'
-    :pending&&current===2?'<p class="steps-note next">Live, with unpublished changes.</p>'
+    :pending&&current===2?'<p class="steps-note next">Live, with unpublished changes. <a class="textlink" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">Open live gallery</a></p>'
     :current>0&&st[current].tab!==tab?'<p class="steps-note next">Next: <a class="textlink" href="'+st[current].href+'">'+st[current].label.toLowerCase()+' '+icon('arrow',13)+'</a></p>':''
   const shown=current<0?2:current
   return '<ol class="steps" aria-label="Delivery progress">'+st.map((s,i)=>'<li class="'+(s.done?'done':i===current?'current':'')+'"><a href="'+s.href+'" '+(i===current?'aria-current="step"':'')+'><span class="step-dot">'+(s.done?icon('check',13):String(i+1))+'</span><span class="step-label">'+s.label+'</span></a></li>').join('')+'</ol>'+

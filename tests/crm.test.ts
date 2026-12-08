@@ -218,7 +218,7 @@ test('CRM: inquiry to booking to gallery, duplicate booking, and workspace isola
     assert.ok(st.current.revenue >= 450000)
     assert.ok(st.current.completed >= 1, 'a published gallery counts as a completed job, even after unpublishing')
     assert.ok(st.current.inquiries >= st.current.converted && st.current.converted >= 1)
-    assert.deepEqual(st.widgets, ['revenue', 'completed', 'conversion', 'average', 'chart'])
+    assert.deepEqual(st.widgets, ['revenue', 'completed', 'conversion', 'average'])
 
     assert.equal((await request('/api/crm/overview-widgets', 'POST', A, { widgets: ['revenue', 'nope'] })).status, 400)
     assert.equal((await request('/api/crm/overview-widgets', 'POST', A, { widgets: 'revenue' })).status, 400)
@@ -228,7 +228,7 @@ test('CRM: inquiry to booking to gallery, duplicate booking, and workspace isola
     assert.deepEqual((await ok(request('/api/crm/stats', 'GET', A))).widgets, [])
 
     const other = await ok(request('/api/crm/stats', 'GET', B))
-    assert.deepEqual(other.widgets, ['revenue', 'completed', 'conversion', 'average', 'chart'])
+    assert.deepEqual(other.widgets, ['revenue', 'completed', 'conversion', 'average'])
     assert.equal(other.current.completed, 0)
     assert.equal((await request('/api/crm/stats')).status, 401)
   })

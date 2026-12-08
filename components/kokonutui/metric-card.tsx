@@ -38,9 +38,9 @@ const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 // Swatches for the breakdown in Rosette tints; the charted segment takes the rose.
 const SWATCHES = [
   "bg-primary",
-  "bg-[#e3aea5]",
-  "bg-[#716467]",
-  "bg-[#f1cfc8]",
+  "bg-[var(--sky-3)]",
+  "bg-[var(--dim)]",
+  "bg-[var(--sky-2)]",
 ];
 
 export interface MetricPoint {
@@ -643,7 +643,7 @@ export default function MetricCard({
           {/* One pill slides between the periods. */}
           <span
             aria-hidden
-            className="absolute top-0.5 bottom-0.5 left-0.5 w-10 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+            className="absolute top-0.5 bottom-0.5 left-0.5 w-10 rounded-full bg-background shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
             style={{ transform: `translateX(${periodIndex * 100}%)` }}
           />
           {periods.map((days) => (
@@ -676,7 +676,7 @@ export default function MetricCard({
           <span
             className={cn(
               "shrink-0 font-medium",
-              up ? "text-[#1d7a48]" : "text-destructive"
+              up ? "text-[var(--good)]" : "text-destructive"
             )}
           >
             {up ? "▲" : "▼"} {Math.abs(delta * 100).toFixed(1)}%
@@ -688,7 +688,7 @@ export default function MetricCard({
         >
           {caption}
           {event && (
-            <span className="text-[#a3243a]">
+            <span className="text-[var(--brand-text)]">
               {" "}
               · {event.label}
             </span>
@@ -794,7 +794,7 @@ export default function MetricCard({
             style={{ left: `${pct(e.at)}%` }}
           >
             <div className="absolute inset-y-0 left-0 border-primary/30 border-l border-dashed" />
-            <div className="absolute bottom-0 left-1/2 size-1.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-white" />
+            <div className="absolute bottom-0 left-1/2 size-1.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary ring-2 ring-card" />
           </div>
         ))}
 
@@ -819,7 +819,7 @@ export default function MetricCard({
             {twin && (
               <div
                 aria-hidden
-                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-input bg-white"
+                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-input bg-card"
                 style={{
                   left: `${pct(span.lo)}%`,
                   top: `${(yOf(info.norm(info.before[span.lo])) / H) * 100}%`,
@@ -828,7 +828,7 @@ export default function MetricCard({
             )}
             <div
               aria-hidden
-              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-white"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card"
               style={{
                 left: `${pct(span.lo)}%`,
                 top: `${(yOf(info.norm(info.now[span.lo])) / H) * 100}%`,
@@ -841,7 +841,7 @@ export default function MetricCard({
         <div
           aria-hidden
           className={cn(
-            "pointer-events-none absolute right-0 size-2 translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-white transition-[top,opacity] duration-[420ms] ease-[cubic-bezier(0.65,0,0.35,1)] motion-reduce:transition-none",
+            "pointer-events-none absolute right-0 size-2 translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-card transition-[top,opacity] duration-[420ms] ease-[cubic-bezier(0.65,0,0.35,1)] motion-reduce:transition-none",
             span ? "opacity-0" : "opacity-100"
           )}
           style={{ top: `${(endY / H) * 100}%` }}

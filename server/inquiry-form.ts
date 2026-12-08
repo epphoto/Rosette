@@ -84,7 +84,7 @@ export async function submitForm(token: string, b: Row, ip = '') {
     // A returning client reuses their contact (and its client); anyone new becomes an individual client with one contact.
     const [known] = await q('SELECT id,client FROM contacts WHERE owner=? AND email=?', [w.id, email])
     const people = known ? { client: { id: known.client }, contact: { id: known.id } } : { client: { name, kind: 'individual' }, contact: { name, email } }
-    const { opportunity } = await addInquiry(q, w, { ...people, title: title(name), source, notes: message, shootDate: b.shootDate || '', via: 'Sent through your inquiry form',
+    const { opportunity } = await addInquiry(q, w, { ...people, title: title(name), source, inquiry: message, shootDate: b.shootDate || '', via: 'Sent through your inquiry form',
       // Same first step a manual inquiry gets, so it shows up in Follow-ups and on the Overview, not only in the pipeline.
       followup: { action: 'Reply to inquiry', due: today(b.today) } })
     await q('UPDATE form_submissions SET opportunity=? WHERE id=?', [opportunity, key])

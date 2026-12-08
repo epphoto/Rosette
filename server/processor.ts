@@ -9,13 +9,24 @@ import { Readable } from 'node:stream'
 import { query } from './db.ts'
 import { readObject, storeDerivative } from './storage.ts'
 
+// The original's own dimensions, from ffmpeg's description of the input's first video stream (turned when the file
+// says to display it rotated). The poster and preview are scaled to at most 1280 px, so their size isn't the original's.
+export function inputDimensions(log:string){
+  const input=log.split(/\nOutput #0/)[0]
+  const m=/Stream #0:\d+[^\n]*?: Video: [^\n]*?(?<![\dx])(\d{2,5})x(\d{2,5})(?![\dx])/.exec(input)
+  if(!m)return {width:0,height:0}
+  const turned=/(?:rotation of|rotate\s*:)\s*-?(90|270)(?:\.0+)?\b/.test(input)
+  const w=Number(m[1]),h=Number(m[2])
+  return turned?{width:h,height:w}:{width:w,height:h}
+}
 async function ffmpeg(args:string[]){
   return new Promise<string>((resolve,reject)=>{
     const proc=spawn(process.env.FFMPEG_BIN||'ffmpeg',['-hide_banner','-nostdin','-y',...args],{stdio:['ignore','ignore','pipe'],timeout:6*3600000})
-    let log=''
-    proc.stderr.on('data',d=>{log=(log+d).slice(-64000)})
+    // The start of the log describes the input (its real dimensions); the end holds the final progress line.
+    let log='',head=''
+    proc.stderr.on('data',d=>{if(head.length<16000)head+=d;log=(log+d).slice(-64000)})
     proc.once('error',reject)
-    proc.once('exit',code=>code===0?resolve(log):reject(Error('Encoder did not produce a preview.')))
+    proc.once('exit',code=>code===0?resolve(head.length<16000?log:head+'\n'+log):reject(Error('Encoder did not produce a preview.')))
   })
 }
 function jpegDimensions(buffer:Buffer){
@@ -43,19 +54,21 @@ export async function processOne(){
     const image=a.mime.startsWith('image/')||/\.(jpe?g|png|webp|heic|avif)$/i.test(a.filename)
     const safeInput=['-protocol_whitelist','file,pipe','-format_whitelist','mov,matroska,webm,mxf,avi,mpegts,mpeg,image2,jpeg_pipe,png_pipe,webp_pipe,heif','-threads','2','-i',input]
     const scale="scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
-    let duration=0
+    let duration=0,source={width:0,height:0}
     const posterKey=a.id+'.jpg',previewKey=image?posterKey:a.id+'.mp4'
     if(!image){
       const log=await ffmpeg([...safeInput,'-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-vf',scale,'-c:v','libx264','-crf','24','-preset','veryfast','-pix_fmt','yuv420p','-threads','2','-c:a','aac','-b:a','128k','-movflags','+faststart',out])
+      source=inputDimensions(log)
       const m=/time=(\d+):(\d+):([\d.]+)/g
       for(const match of log.matchAll(m))duration=Number(match[1])*3600+Number(match[2])*60+Number(match[3])
       await storeDerivative(previewKey,out,'video/mp4')
     }
-    await ffmpeg([...(image?safeInput:['-i',out]),'-map','0:v:0','-frames:v','1','-vf',scale,'-q:v','4','-update','1',poster])
+    const posterLog=await ffmpeg([...(image?safeInput:['-i',out]),'-map','0:v:0','-frames:v','1','-vf',scale,'-q:v','4','-update','1',poster])
+    if(image)source=inputDimensions(posterLog)
     const {width,height}=jpegDimensions(await readFile(poster))
     await storeDerivative(posterKey,poster,'image/jpeg')
     const derivativeBytes=(await stat(poster)).size+(image?0:(await stat(out)).size)
-    await query("UPDATE assets SET state='ready',derivative_bytes=?,preview=?,poster=?,width=?,height=?,duration=?,lease=0,job='' WHERE id=? AND job=?",[derivativeBytes,previewKey,posterKey,width,height,duration,a.id,job])
+    await query("UPDATE assets SET state='ready',derivative_bytes=?,preview=?,poster=?,width=?,height=?,original_width=?,original_height=?,duration=?,lease=0,job='' WHERE id=? AND job=?",[derivativeBytes,previewKey,posterKey,width,height,source.width,source.height,duration,a.id,job])
   }catch(e){
     await query("UPDATE assets SET state='failed',lease=0,job='' WHERE id=? AND job=?",[a.id,job])
     console.error('Preview failed for asset',a.id,e instanceof Error?e.message:'Encoder unavailable')

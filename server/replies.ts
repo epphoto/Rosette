@@ -72,11 +72,16 @@ export async function galleryAction(req: Request, token: string, action: string,
       await query('UPDATE notes SET message=?,name=?,created=? WHERE id=? AND project=?', [message, name, Date.now(), t.id, p.id])
       return json({ ok: true })
     }
-    await limit(ip + ':' + p.id + ':note', 12)
     const reaction = String(b.reaction || '')
     if (!REACTIONS[reaction] && !message) fail(400, 'Pick a reaction or write a few words.')
-    const id = randomUUID()
-    await query('INSERT INTO notes(id,project,reaction,message,name,created) VALUES(?,?,?,?,?,?)', [id, p.id, REACTIONS[reaction] ? reaction : '', message, name, Date.now()])
+    // key: made by the client's page for this note, so a retry after a dropped connection finds the note already
+    // sent instead of adding a second one (and a second line in the studio's email).
+    const key = typeof b.key === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(b.key) ? b.key : ''
+    if (key) { const [had] = await query('SELECT project FROM notes WHERE id=?', [key]); if (had) { if (had.project !== p.id) fail(409, 'Refresh the page and send your note again.'); return json({ ok: true, edit: ticket({ use: 'note', id: key, project: p.id }, 3600) }) } }
+    await limit(ip + ':' + p.id + ':note', 12)
+    const id = key || randomUUID()
+    const made = await query('INSERT INTO notes(id,project,reaction,message,name,created) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id', [id, p.id, REACTIONS[reaction] ? reaction : '', message, name, Date.now()])
+    if (!made.length) { const [had] = await query('SELECT project FROM notes WHERE id=?', [id]); if (had?.project !== p.id) fail(409, 'Refresh the page and send your note again.') }
     return json({ ok: true, edit: ticket({ use: 'note', id, project: p.id }, 3600) })
   }
   fail(404, 'Not found.')

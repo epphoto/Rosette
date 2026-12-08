@@ -42,7 +42,7 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   const total=g.files.reduce((n,f)=>n+(f.bytes||0),0)
   const downloadAll=()=>g.downloads&&g.files.length>1?'<span class="download-all">'+(loved.size?'<a class="secondary" data-zip="loved" href="'+(live?esc(zipHref(true)):'#')+'" download>'+icon('heart',16)+'Download loved ('+loved.size+')</a>':'')+'<a class="primary" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download>'+icon('download',16)+'Download all'+(total?'<small>'+bytes(total)+'</small>':'')+'</a></span>':''
   const download=(f:Asset,compact=false)=>g.downloads?'<a class="'+(compact?'download-small':'secondary')+'" href="'+esc(url(f,'original'))+'" download="'+esc(f.name)+'" '+(compact?'aria-label="Download original '+esc(f.name)+'"':'')+'>'+icon('download',17)+(compact?'':'Download original')+'</a>':''
-  root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?'Client-view preview':'Sample client gallery')+'</span>'+(project?'<a href="/#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/">Rosette home</a><a href="/#signup">Create your workspace</a></span>')+'</div>':'')+
+  root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?(g.pending?'Draft preview · not live yet. Your client’s link still opens the last published version ('+g.liveCount+' '+(g.liveCount===1?'item':'items')+').':g.published?'Client view · matches the live gallery':'Draft preview · only you can see this'):'Sample client gallery')+'</span>'+(project?'<a href="/#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/">Rosette home</a><a href="/#signup">Create your workspace</a></span>')+'</div>':'')+
     // The cover runs edge to edge with square corners; the title sits in a slim bar beneath it, with the quick actions.
     (cover?'<section class="gallery-cover"><img alt="" src="'+esc(cover)+'"'+(coverAsset&&g.coverFocus?' style="object-position:'+Number(g.coverFocus.x)+'% '+Number(g.coverFocus.y)+'%"':'')+'></section>':'')+
     '<header class="gallery-bar'+(cover?'':' no-cover')+'"><div class="gallery-bar-title">'+(g.workspace.logo?'<img src="'+esc(g.workspace.logo)+'" alt="'+esc(g.workspace.name)+'">':'')+'<div><h1>'+esc(g.title)+'</h1><span>'+esc(g.workspace.name)+'</span></div></div>'+
@@ -51,7 +51,9 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
     (g.message?'<p class="welcome">'+esc(g.message)+'</p>':'')+(feature?'<section class="featured"><div class="section-title"><h2>Featured film</h2>'+download(feature)+'</div><div class="feature-frame '+(feature.height>feature.width?'portrait':'')+'">'+player(feature)+'</div><p>'+esc(feature.name)+'</p></section>':'')+
     (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+closing+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span><span data-download-all>'+downloadAll()+'</span></div>'+'<div class="gallery-tools"'+(many||filled.length>1||loved.size?'':' hidden')+'>'+(filled.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+filled.map(({s,i})=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+'<button type="button" class="loved-filter" data-loved aria-pressed="false"'+(loved.size?'':' hidden')+'>'+icon('heart',15)+'<span>Loved</span><b>'+loved.size+'</b></button>'+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div><div id="gallery-files"></div></section>'+
     // The one-tap reply: a reaction sends straight away; words and a name are optional, after.
-    (demo?'':'<section class="client-note" aria-labelledby="note-title"><h2 id="note-title">Send '+esc(studio)+' a note</h2><p>One tap is plenty. They’ll see it right away.</p><div class="note-reactions" role="group" aria-label="Pick a reaction">'+[['love','Love them'],['wow','Wow'],['thanks','Thank you!'],['share','Can’t wait to share these']].map(([k,l])=>'<button type="button" class="note-reaction" data-reaction="'+k+'">'+esc(l)+'</button>').join('')+'</div><div class="note-after" hidden></div></section>')+'</main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
+    (demo?'':'<section class="client-note" aria-labelledby="note-title"><h2 id="note-title">Send '+esc(studio)+' a note</h2><p>Tap a reaction, or write a request below. They’ll see it right away.</p><div class="note-reactions" role="group" aria-label="Pick a reaction">'+[['love','Love them'],['wow','Wow'],['thanks','Thank you!'],['share','Can’t wait to share these']].map(([k,l])=>'<button type="button" class="note-reaction" data-reaction="'+k+'">'+esc(l)+'</button>').join('')+'</div><div class="note-after" hidden></div>'+
+      // A written note needs no reaction first: questions and change requests start here.
+      '<form class="note-write"><label for="note-text">Write a note</label><textarea id="note-text" name="message" rows="3" maxlength="1000" required placeholder="e.g. Could you send the horizontal version of the second photo?"></textarea><div class="note-write-row"><label><span class="lbl">Your name <i>(optional)</i></span><input name="name" maxlength="80" autocomplete="name"></label><button class="primary" type="submit">'+icon('mail',16)+'Send note</button></div><p class="note-write-status" role="status"></p></form></section>')+'</main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
   root.querySelector('.gallery-index-link')?.addEventListener('click',()=>{
     const target=root.querySelector<HTMLElement>('#clipsearch')||root.querySelector<HTMLElement>('#gallery-index')!
     if(target.tagName==='INPUT')target.focus({preventScroll:true})
@@ -82,22 +84,39 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
     const w=f.width||4,h=f.height||3,video=!isImage(f)&&f.mime.startsWith('video')
     return '<figure class="tile'+(video?' is-video':'')+'" style="aspect-ratio:'+w+' / '+h+'"><button class="tile-open" data-play="'+esc(f.id)+'" aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img loading="lazy" decoding="async" src="'+esc(url(f,'poster'))+'" width="'+w+'" height="'+h+'" alt="">':'<span class="tile-pending">'+icon(f.state==='failed'?'film':f.state==='processing'?'clock':'file',26)+'</span>')+(video&&f.preview?'<span class="play-dot">'+icon('play',16)+'</span>':'')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button>'+heart(f)+download(f,true)+'</figure>'
   }
-  const columns=()=>list.clientWidth>=860?3:2
+  // Rows that read left to right in the photographer's saved order: each row is filled with whole frames at their own
+  // shape and scaled to the page width, so nothing is cropped and the visual, keyboard and viewer orders all agree.
+  // (A column masonry put the third photo under the first, so the page read in a different order from the builder.)
+  const target=(w:number)=>w>=860?320:w>=520?240:200
+  function rows(files:Asset[],width:number){
+    const out:{files:Asset[],full:boolean}[]=[],h=target(width),gap=10
+    let row:Asset[]=[],sum=0
+    const fit=(n:number,total:number)=>(width-gap*(n-1))/total
+    for(const f of files){
+      const r=(f.width||4)/(f.height||3)
+      // Break where the row height stays closest to the target: before this photo if adding it would shrink the row more.
+      if(row.length&&fit(row.length+1,sum+r)<h&&Math.abs(Math.log(fit(row.length,sum)/h))<Math.abs(Math.log(fit(row.length+1,sum+r)/h))&&fit(row.length,sum)<=h*1.6){out.push({files:row,full:true});row=[];sum=0}
+      row.push(f);sum+=r
+      if(fit(row.length,sum)<=h){out.push({files:row,full:true});row=[];sum=0}
+    }
+    // A short last row fills the width too when that keeps it near the others' height; otherwise it keeps theirs.
+    if(row.length)out.push({files:row,full:(width-gap*(row.length-1))/sum<=h*1.6})
+    return out
+  }
   let shown=0
-  new ResizeObserver(()=>{if(columns()!==shown)render()}).observe(list)
-  // The viewer walks through what's on screen, in the photographer's order (not the masonry's column order).
+  new ResizeObserver(()=>{if(Math.abs(list.clientWidth-shown)>24)render()}).observe(list)
+  // The viewer walks through what's on screen, in the same order.
   let order:string[]=[]
   function render(){
-    shown=columns();order=[]
+    shown=list.clientWidth;order=[]
     const term=(search?.value||'').toLowerCase()
     list.innerHTML=g.sections.map((s,i)=>{
       if(only!==''&&Number(only)!==i)return ''
       const files=s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term)&&(!lovedOnly||loved.has(f.id)))
-      // Left to right in the photographer's order, each photo dropping into the shortest column, so the columns end level.
-      const n=columns(),cols:Asset[][]=Array.from({length:n},()=>[]),depth=Array(n).fill(0)
       order.push(...files.map(f=>f.id))
-      for(const f of files){const c=depth.indexOf(Math.min(...depth));cols[c].push(f);depth[c]+=(f.height||3)/(f.width||4)}
-      return files.length?'<div class="client-section">'+(filled.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry" style="--cols:'+n+'">'+cols.map(c=>'<div class="masonry-col">'+c.map(tile).join('')+'</div>').join('')+'</div></div>':''
+      const h=target(shown||list.clientWidth)
+      const row=(r:{files:Asset[],full:boolean})=>'<div class="mrow'+(r.full?'':' last')+'">'+r.files.map(f=>tile(f).replace('<figure class="tile','<figure style="'+(r.full?'flex:'+((f.width||4)/(f.height||3)).toFixed(4)+' 1 0':'flex:none;width:'+Math.round(h*(f.width||4)/(f.height||3))+'px;max-width:100%')+'" class="tile')).join('')+'</div>'
+      return files.length?'<div class="client-section">'+(filled.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry rows">'+rows(files,shown||list.clientWidth).map(row).join('')+'</div></div>':''
     }).join('')||'<p class="quiet">'+(lovedOnly?'No loved photos yet. Tap the heart on the ones you like.':'No matching files.')+'</p>'
   }
   if(search)search.oninput=render
@@ -189,6 +208,22 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   })
   lovedFilter.addEventListener('click',()=>{lovedOnly=!lovedOnly;lovedFilter.setAttribute('aria-pressed',String(lovedOnly));render();paintHearts()})
   root.addEventListener('click',e=>{const a=(e.target as Element).closest<HTMLAnchorElement>('[data-zip]');if(a&&!live){e.preventDefault();notify('Preview only. On the client link this downloads every file in one zip.')}})
+  // A written note on its own. One key per note, so trying again after an error never sends it twice.
+  const write=root.querySelector<HTMLFormElement>('.note-write')
+  let writeKey=crypto.randomUUID()
+  write?.addEventListener('submit',async ev=>{
+    ev.preventDefault()
+    const fd=new FormData(write),msg=String(fd.get('message')||'').trim(),name=String(fd.get('name')||'').trim(),status=write.querySelector<HTMLElement>('.note-write-status')!
+    if(!msg){write.querySelector('textarea')!.focus();return}
+    if(!live){notify('Preview only. Your client’s notes show up in the builder.');return}
+    const btn=write.querySelector<HTMLButtonElement>('button[type=submit]')!;btn.disabled=true;status.textContent='Sending…'
+    try{
+      await api(base+'/note','POST',{key:writeKey,message:msg,name})
+      writeKey=crypto.randomUUID()
+      write.innerHTML='<p class="note-sent" role="status">'+icon('check',16)+'Sent to '+esc(studio)+(name?', from '+esc(name):'')+'.</p><button type="button" class="plain" data-write-again>Write another note</button>'
+      write.querySelector('[data-write-again]')!.addEventListener('click',()=>location.reload())
+    }catch(err){btn.disabled=false;status.textContent='Not sent: '+message(err)+' Your note is still here. Try again.'}
+  })
   // The note: reaction first, then an optional few words that land on the same note.
   const noteBox=root.querySelector<HTMLElement>('.client-note')
   noteBox?.addEventListener('click',async e=>{

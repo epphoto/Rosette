@@ -6,16 +6,27 @@ import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
 import * as storage from './storage.ts'
 import { user } from './auth.ts'
 import { closed, expiryFields, heartsFor, liveProject, notesFor } from './replies.ts'
+import { kindOf, summarize } from '../client/versions.ts'
+import type { Kind } from '../client/versions.ts'
 
 export const defaultFolders=['Raw Footage','Project Files','Final Deliverables']
-export const emptyDraft=()=>({message:'',featured:'',sections:[{name:'Highlight Film',items:[]},{name:'Social Clips',items:[]}]})
+// New galleries start with no sections: the builder proposes ones that fit the project's files (Photos, Films, or both)
+// when it first opens with files to place. Older untouched drafts with the two film sections get the same treatment.
+export const emptyDraft=()=>({message:'',featured:'',sections:[] as {name:string,items:string[]}[]})
 export async function owned(id:string,owner:string){
   const [p]=await query('SELECT * FROM projects WHERE id=? AND owner=?',[id,owner])
   if(!p)fail(404,'Project unavailable.')
   return p
 }
-export const assetView=(a:Row)=>({id:a.id,name:a.filename,bytes:Number(a.bytes),mime:a.mime,folder:a.folder,state:a.state,width:a.width,height:a.height,duration:a.duration,poster:!!a.poster,preview:!!a.preview})
-export const projectView=(p:Row)=>({id:p.id,title:p.title,client:p.client,clientId:p.client_id||'',date:p.date,cover:p.cover,posterId:p.poster_id||'',published:!!p.live,pending:!!p.live&&!!p.draft&&p.live!==p.draft,items:p.draft?(JSON.parse(p.draft).sections as {items:string[]}[]).reduce((n,s)=>n+s.items.length,0):0,token:p.token||'',downloads:!!p.downloads,updated:Number(p.updated),count:Number(p.count||0)})
+export const assetView=(a:Row)=>({id:a.id,name:a.filename,bytes:Number(a.bytes),mime:a.mime,folder:a.folder,state:a.state,width:a.width,height:a.height,originalWidth:Number(a.original_width||0),originalHeight:Number(a.original_height||0),duration:a.duration,poster:!!a.poster,preview:!!a.preview})
+// kinds: what each of the project's files is (photo, video, other), so the summary can say "2 photos live".
+// Counts beside Copy link come from the live version, the one the client link serves; draft counts from the draft.
+export function projectView(p:Row,kinds:Map<string,Kind>=new Map()){
+  const live=p.live?JSON.parse(p.live):null,draft=p.draft?JSON.parse(p.draft):{sections:[]}
+  const summary=summarize(live,draft,id=>kinds.get(id)||'file')
+  return {id:p.id,title:p.title,client:p.client,clientId:p.client_id||'',date:p.date,cover:p.cover,posterId:p.poster_id||'',published:!!p.live,pending:summary.pending,summary,publishedAt:Number(p.published_at||0)||null,items:draft.sections.reduce((n:number,s:{items:string[]})=>n+s.items.length,0),liveItems:live?live.sections.reduce((n:number,s:{items:string[]})=>n+s.items.length,0):0,token:p.token||'',downloads:!!p.downloads,updated:Number(p.updated),count:Number(p.count||0)}
+}
+const kindMap=(files:Row[])=>new Map(files.map(a=>[String(a.id),kindOf(String(a.mime||''),String(a.filename||''))]))
 export async function projectDetail(p:Row){
   const files=await query('SELECT * FROM assets WHERE project=? ORDER BY created,id',[p.id])
   // The linked CRM job and the best email for the client, so the studio can link back and prefill messages.
@@ -23,7 +34,8 @@ export async function projectDetail(p:Row){
   const [contact]=p.client_id?await query("SELECT COALESCE((SELECT k.email FROM contacts k WHERE k.client=c.id AND k.email<>'' ORDER BY k.created LIMIT 1),c.email) AS email FROM clients c WHERE c.id=?",[p.client_id]):[]
   // What the client has said back: the photos they loved and their notes. And when the link closes.
   const [hearts,notes]=await Promise.all([heartsFor(p.id),notesFor(p.id)])
-  return {...projectView(p),hearts,notes,expires:p.expires_day||'',expired:closed(p),reminderEmail:p.reminder_email||'',files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:contact?.email||''}
+  // The reminder goes to the address typed in the builder, else the linked client's. Empty: no reminder can be sent.
+  return {...projectView(p,kindMap(files)),hearts,notes,reminderTo:p.reminder_email||contact?.email||'',expires:p.expires_day||'',expired:closed(p),reminderEmail:p.reminder_email||'',files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:contact?.email||''}
 }
 export function projectFields(b:Row){
   const date=str(b.date||'',10,'date',true)
@@ -34,9 +46,10 @@ export async function projects(req:Request,b:Row,id?:string){
   const w=await user(req)
   if(!id&&req.method==='GET'){
     // A project with no uploaded cover falls back to a poster frame from its own footage (videos first).
-    const ps=await query("SELECT p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,COUNT(a.id) AS count,(SELECT f.id FROM assets f WHERE f.project=p.id AND f.state='ready' AND f.poster<>'' ORDER BY CASE WHEN f.mime LIKE 'video/%' THEN 0 ELSE 1 END,f.created LIMIT 1) AS poster_id FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated ORDER BY p.updated DESC",['uploading',w.id])
+    const ps=await query("SELECT p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,p.published_at,COUNT(a.id) AS count,(SELECT f.id FROM assets f WHERE f.project=p.id AND f.state='ready' AND f.poster<>'' ORDER BY CASE WHEN f.mime LIKE 'video/%' THEN 0 ELSE 1 END,f.created LIMIT 1) AS poster_id FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,p.published_at ORDER BY p.updated DESC",['uploading',w.id])
     const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
-    return json({workspace:w,projects:ps.map(projectView),used:Number(stats.used),limit:storageLimit(),pending:Number(stats.pending)})
+    const kinds=kindMap(await query('SELECT a.id,a.mime,a.filename FROM assets a JOIN projects p ON p.id=a.project WHERE p.owner=?',[w.id]))
+    return json({workspace:w,projects:ps.map(p=>projectView(p,kinds)),used:Number(stats.used),limit:storageLimit(),pending:Number(stats.pending)})
   }
   if(!id&&req.method==='POST'){
     const id=randomUUID()
@@ -242,7 +255,7 @@ export async function editorial(p:Row,action:string,b:Row){
     const draft=await validatedDraft(p.id,b.draft),value=JSON.stringify(draft)
     if(action==='publish'&&!draft.sections.some(s=>s.items.length))fail(400,'Select at least one gallery item.')
     const publish=action==='publish'
-    const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?),delivered_at=COALESCE(delivered_at,?)':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque(),Date.now()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
+    const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?),delivered_at=COALESCE(delivered_at,?),published_at=?':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque(),Date.now(),Date.now()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
     if(!changed.length)fail(409,'This gallery changed in another window. Reload before saving.')
   }else if(action==='unpublish'){
     await query('UPDATE projects SET live=NULL,token=NULL,revision=revision+1 WHERE id=?',[p.id])
@@ -257,7 +270,9 @@ export async function gallery(token:string,preview?:Row){
   const ids=new Set(draft.sections.flatMap(s=>s.items))
   const [w]=await query('SELECT name,logo,accent FROM workspaces WHERE id=?',[p.owner])
   const files=(await query("SELECT * FROM assets WHERE project=? AND state<>'uploading'",[p.id])).filter(a=>ids.has(a.id)).map(a=>{const {folder,...safe}=assetView(a);return safe})
-  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,expires:p.expires_day||'',hearts:await heartsFor(p.id),...draft,files})
+  // The creator's preview says whether it shows the draft or the version the client link opens.
+  const extra=preview?{published:!!p.live,pending:!!p.live&&p.live!==p.draft,liveCount:p.live?(JSON.parse(p.live) as Draft).sections.reduce((n,s)=>n+s.items.length,0):0}:{}
+  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,expires:p.expires_day||'',hearts:await heartsFor(p.id),...draft,files,...extra})
 }
 async function permitted(req:Request,id:string,kind:string,audience:string){
   if(!['preview','poster','original'].includes(kind))fail(404,'File unavailable.')

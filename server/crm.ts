@@ -67,7 +67,7 @@ const clientView = (c: Row) => ({ id: c.id, kind: c.kind, name: c.name, email: c
 const contactView = (k: Row) => ({ id: k.id, client: k.client, name: k.name, email: k.email, phone: k.phone, role: k.role })
 const opportunityView = (o: Row) => ({
   id: o.id, client: o.client, clientName: o.client_name ?? '', contact: o.contact || '', contactName: o.contact_name ?? '',
-  title: o.title, service: o.service, source: o.source, notes: o.notes, value: Number(o.value_cents), currency: o.currency,
+  title: o.title, service: o.service, source: o.source, notes: o.notes, inquiry: o.inquiry || '', inquiryDate: o.inquiry_date || '', value: Number(o.value_cents), currency: o.currency,
   shootDate: o.shoot_date, stage: o.stage, lostReason: o.lost_reason, project: o.project || '', bookedAt: o.booked_at ? Number(o.booked_at) : 0,
   created: Number(o.created), updated: Number(o.updated)
 })
@@ -296,7 +296,7 @@ async function createInquiry(w: Row, b: Row) {
 // The one way an inquiry is made: by the creator in Clients, or by a prospect through the studio's inquiry form.
 export async function addInquiry(q: Q, w: Row, b: Row): Promise<{ opportunity: string, client: string }> {
   const title = required(b.title, 160, 'job title')
-  const fields = { service: text(b.service, 80, 'service type'), source: text(b.source, 80, 'lead source'), notes: text(b.notes, 4000, 'notes'), value: cents(b.value), currency: currency(b.currency), shootDate: day(b.shootDate, 'shoot date') }
+  const fields = { inquiry: text(b.inquiry, 4000, 'message'), service: text(b.service, 80, 'service type'), source: text(b.source, 80, 'lead source'), notes: text(b.notes, 4000, 'notes'), value: cents(b.value), currency: currency(b.currency), shootDate: day(b.shootDate, 'shoot date') }
   const followup = b.followup && (b.followup.due || b.followup.action) ? { action: required(b.followup.action || 'Reply to inquiry', 160, 'next action'), due: day(b.followup.due, 'follow-up date', false) } : null
   const contactInput = b.contact && (b.contact.id || b.contact.name || b.contact.email) ? b.contact : null
   if (contactInput && !contactInput.id && !String(contactInput.name || '').trim()) fail(400, 'Add the contact’s name, or leave the contact fields empty.')
@@ -312,8 +312,9 @@ export async function addInquiry(q: Q, w: Row, b: Row): Promise<{ opportunity: s
     } else if (contactInput) contact = await createContact(q, w, client, contactInput)
     const from = contact ? (await q('SELECT name FROM contacts WHERE id=?', [contact]))[0]?.name : ''
     const id = randomUUID(), now = Date.now()
-    await q('INSERT INTO opportunities(id,owner,client,contact,title,service,source,notes,value_cents,currency,shoot_date,stage,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      [id, w.id, client, contact, title, fields.service, fields.source, fields.notes, fields.value, fields.currency, fields.shootDate, 'new', now, now])
+    // inquiry/inquiry_date: what the prospect sent (form submissions), never edited afterwards.
+    await q('INSERT INTO opportunities(id,owner,client,contact,title,service,source,notes,value_cents,currency,shoot_date,stage,created,updated,inquiry,inquiry_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, w.id, client, contact, title, fields.service, fields.source, fields.notes, fields.value, fields.currency, fields.shootDate, 'new', now, now, fields.inquiry, fields.inquiry ? fields.shootDate : ''])
     if (followup) await q('INSERT INTO followups(id,owner,client,opportunity,action,due,created,updated) VALUES(?,?,?,?,?,?,?,?)', [randomUUID(), w.id, client, id, followup.action, followup.due, now, now])
     await log(q, w, client, id, 'created', [from ? 'From ' + from : '', fields.service, fields.source ? 'via ' + fields.source : '', text(b.via, 120, 'note')].filter(Boolean).join(' · '))
     await touch(q, client)
@@ -437,6 +438,7 @@ async function overview(w: Row, url: URL) {
 }
 
 // ---------- overview metrics ----------
+// Until a studio chooses, the Overview shows the four numbers; the revenue chart lives in Analytics (and can be added back).
 export const overviewWidgets = ['revenue', 'completed', 'conversion', 'average', 'chart'] as const
 const STATS_DAYS = 30, DAY_MS = 86_400_000
 export const periods = [30, 90, 365] as const
@@ -476,7 +478,7 @@ async function stats(w: Row, days = STATS_DAYS) {
   }
   let widgets: string[] | null = null
   try { const v = JSON.parse(prefs?.overview_widgets || 'null'); if (Array.isArray(v)) widgets = v.filter(x => (overviewWidgets as readonly string[]).includes(x)) } catch { }
-  return json({ days, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? [...overviewWidgets] })
+  return json({ days, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? overviewWidgets.filter(x => x !== 'chart') })
 }
 
 // Analytics: where the work comes from and where it goes, for inquiries that arrived in the last N days.
@@ -525,17 +527,19 @@ async function calendar(w: Row, url: URL) {
   const [shoots, followups, projects] = await Promise.all([
     query(opportunitySelect + " WHERE o.owner=? AND o.stage<>'lost' AND o.shoot_date>=? AND o.shoot_date<=? ORDER BY o.shoot_date,o.title", [w.id, from, to]),
     query(followupSelect + ' WHERE f.owner=? AND f.done_at IS NULL AND f.due>=? AND f.due<=? ORDER BY f.due,f.created', [w.id, from, to]),
-    query('SELECT p.id,p.title,p.client,p.date,(p.live IS NOT NULL) AS published,p.expires_day,o.id AS job FROM projects p LEFT JOIN opportunities o ON o.project=p.id WHERE p.owner=? AND ((p.date>=? AND p.date<=?) OR (p.expires_day>=? AND p.expires_day<=?)) ORDER BY p.date', [w.id, from, to, from, to]),
+    query('SELECT p.id,p.title,p.client,p.date,(p.live IS NOT NULL) AS published,p.expires_day,o.id AS job,o.shoot_date AS job_date FROM projects p LEFT JOIN opportunities o ON o.project=p.id WHERE p.owner=? AND ((p.date>=? AND p.date<=?) OR (p.expires_day>=? AND p.expires_day<=?)) ORDER BY p.date', [w.id, from, to, from, to]),
   ])
   const events: Row[] = []
-  for (const o of shoots) events.push({ kind: 'shoot', date: o.shoot_date, title: o.title, detail: o.client_name, stage: o.stage, href: '#crm/job/' + o.id })
+  // Only booked work is a confirmed shoot; an unbooked inquiry's date is what the prospect asked for.
+  for (const o of shoots) events.push({ kind: o.stage === 'booked' ? 'shoot' : 'request', date: o.shoot_date, title: o.title, detail: o.client_name, stage: o.stage, href: '#crm/job/' + o.id })
   for (const f of followups) events.push({ kind: 'followup', date: f.due, title: f.action, detail: f.client_name + (f.opportunity_title ? ' · ' + f.opportunity_title : ''), href: f.opportunity ? '#crm/job/' + f.opportunity : '#crm/client/' + f.client })
   for (const p of projects) {
-    // A booked job's project shares its shoot date; show the shoot once.
-    if (p.date >= from && p.date <= to && !(p.job && shoots.some(o => o.id === p.job && o.shoot_date === p.date))) events.push({ kind: 'project', date: p.date, title: p.title, detail: p.client, href: '#project/' + p.id + '/files' })
+    // One engagement, one entry: a booked job's project date isn't shown beside the job's shoot date (even when the two
+    // differ after a reschedule); the job's date is the one the creator keeps current. Projects without a dated job show.
+    if (p.date >= from && p.date <= to && !(p.job && p.job_date)) events.push({ kind: 'project', date: p.date, title: p.title, detail: p.client, href: '#project/' + p.id + '/files' })
     if (p.published && p.published !== '0' && p.expires_day >= from && p.expires_day <= to) events.push({ kind: 'expiry', date: p.expires_day, title: p.title, detail: 'Gallery closes for ' + p.client, href: '#project/' + p.id + '/gallery' })
   }
-  const order = ['followup', 'shoot', 'project', 'expiry']
+  const order = ['followup', 'shoot', 'request', 'project', 'expiry']
   events.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.kind) - order.indexOf(b.kind))
   return json({ from, to, events })
 }

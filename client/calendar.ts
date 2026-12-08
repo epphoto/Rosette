@@ -1,12 +1,13 @@
 // Calendar: one month of shoots, follow-ups, project dates and gallery closing dates, with the chosen day listed beside it.
 import { api, esc, icon, message } from './ui.ts'
 
-type Kind = 'followup' | 'shoot' | 'project' | 'expiry'
+type Kind = 'followup' | 'shoot' | 'request' | 'project' | 'expiry'
 interface CalEvent { kind: Kind, date: string, title: string, detail: string, href: string, stage?: string }
 
 const KINDS: { id: Kind, label: string }[] = [
   { id: 'followup', label: 'Follow-ups' },
-  { id: 'shoot', label: 'Shoots' },
+  { id: 'shoot', label: 'Confirmed shoots' },
+  { id: 'request', label: 'Requested dates' },
   { id: 'project', label: 'Project dates' },
   { id: 'expiry', label: 'Galleries closing' },
 ]
@@ -49,7 +50,7 @@ export async function calendarView(root: HTMLElement, month?: string) {
   root.querySelector('.cal-grid')!.removeAttribute('aria-busy')
 
   const visible = () => events.filter(e => !hidden.has(e.kind))
-  const row = (e: CalEvent) => '<li><a href="' + esc(e.href) + '" class="cal-item ' + e.kind + '"><i class="cal-dot ' + e.kind + '"></i><span><b>' + esc(e.title) + '</b><small>' + esc(KINDS.find(k => k.id === e.kind)!.label.replace(/s$/, '')) + (e.kind === 'shoot' && e.stage ? ' · ' + esc(STAGE[e.stage] || e.stage) : '') + (e.detail ? ' · ' + esc(e.detail) : '') + '</small></span></a></li>'
+  const row = (e: CalEvent) => '<li><a href="' + esc(e.href) + '" class="cal-item ' + e.kind + '"><i class="cal-dot ' + e.kind + '"></i><span><b>' + esc(e.title) + '</b><small>' + esc(KINDS.find(k => k.id === e.kind)!.label.replace(/s$/, '')) + (e.kind === 'request' ? ' · not confirmed' + (e.stage ? ', ' + esc((STAGE[e.stage] || e.stage).toLowerCase()) : '') : '') + (e.detail ? ' · ' + esc(e.detail) : '') + '</small></span></a></li>'
 
   const drawAgenda = () => {
     const list = visible().filter(e => e.date === chosen), d = parse(chosen)
@@ -64,10 +65,10 @@ export async function calendarView(root: HTMLElement, month?: string) {
     const shown = visible()
     grid.innerHTML = days.map(d => {
       const k = key(d), list = shown.filter(e => e.date === k), out = d.getMonth() !== first.getMonth()
-      const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? ', ' + list.length + (list.length === 1 ? ' item' : ' items') : '')
+      const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? ', ' + list.map(e => (e.kind === 'request' ? 'requested date: ' : e.kind === 'shoot' ? 'confirmed shoot: ' : '') + e.title).join('; ') : '')
       return '<button type="button" role="gridcell" class="cal-day' + (out ? ' out' : '') + (k === todayKey ? ' today' : '') + (k === chosen ? ' chosen' : '') + (k < todayKey ? ' past' : '') + '" data-day="' + k + '" aria-label="' + esc(name) + '" aria-selected="' + (k === chosen) + '" tabindex="' + (k === chosen ? 0 : -1) + '">' +
         '<span class="cal-num">' + d.getDate() + '</span>' +
-        (list.length ? '<span class="cal-pills">' + list.slice(0, 3).map(e => '<span class="cal-pill ' + e.kind + '">' + esc(e.title) + '</span>').join('') + (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + ' more</span>' : '') + '</span>' +
+        (list.length ? '<span class="cal-pills">' + list.slice(0, 3).map(e => '<span class="cal-pill ' + e.kind + '">' + (e.kind === 'request' ? 'Requested · ' : '') + esc(e.title) + '</span>').join('') + (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + ' more</span>' : '') + '</span>' +
           '<span class="cal-dots" aria-hidden="true">' + list.slice(0, 4).map(e => '<i class="cal-dot ' + e.kind + '"></i>').join('') + '</span>' : '') +
         '</button>'
     }).join('')

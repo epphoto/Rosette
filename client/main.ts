@@ -1,6 +1,7 @@
 import { api, ApiError, brand, errorBox, message } from './ui.ts'
 import type { Detail,Studio } from './ui.ts'
 import { homeView } from './home.ts'
+import { applyTheme } from './theme.ts'
 import { authView } from './auth-view.ts'
 import { waitlistView } from './waitlist.ts'
 import { galleryView } from './gallery.ts'
@@ -26,6 +27,7 @@ export function mount(host:HTMLElement){
       const changed=!!shownView&&view!==shownView
       if(changed)root.classList.add('arriving')
       shownView=view
+      applyTheme(!!root.querySelector('.studio'))
       host.replaceChildren(root)
       // A new view opens at the top; a refresh of the same view keeps the reader's place.
       if(changed){window.scrollTo(0,0);if(!document.querySelector('dialog[open]'))root.querySelector<HTMLElement>('#studio-main')?.focus({preventScroll:true})}

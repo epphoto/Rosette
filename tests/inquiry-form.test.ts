@@ -50,7 +50,7 @@ test('Inquiry form: stable link, sources, pipeline, contact reuse, retries, spam
   assert.equal(list.length, 1)
   const job = list[0]
   assert.equal(job.stage, 'new'); assert.equal(job.source, 'Instagram'); assert.equal(job.title, 'Inquiry from Jordan Lee')
-  assert.equal(job.notes, message); assert.equal(job.shootDate, ''); assert.ok(job.created > 0)
+  assert.equal(job.inquiry, message); assert.equal(job.notes, ''); assert.equal(job.shootDate, ''); assert.equal(job.inquiryDate, ''); assert.ok(job.created > 0)
   const detail = await ok(request('/api/crm/opportunities/' + job.id, 'GET', A))
   assert.equal(detail.contacts[0].email, 'jordan@example.com'); assert.equal(detail.contacts[0].name, 'Jordan Lee')
   assert.equal(detail.client.name, 'Jordan Lee'); assert.equal(detail.client.kind, 'individual')

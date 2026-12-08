@@ -1,7 +1,9 @@
 import { api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify } from './ui.ts'
 import type { Asset, Detail, Draft } from './ui.ts'
 import { steps } from './studio.ts'
+import { kindOf, summarize, versionLine } from './versions.ts'
 const isVideo=(f?:Asset)=>!!f&&(f.mime.startsWith('video/')||/\.(mp4|m4v|mov|mxf|mkv|webm|avi|mts|m2ts)$/i.test(f.name))
+const isPhoto=(f?:Asset)=>!!f&&!isVideo(f)&&(f.mime.startsWith('image/')||/\.(png|webp|jpe?g|heic|avif|tiff?|gif)$/i.test(f.name))
 const isVertical=(f?:Asset)=>!!f&&f.height>f.width&&f.width>0
 const thumb=(f?:Asset)=>f?.poster?'<img alt="" src="'+mediaPath(f.id,'poster')+'">':'<span class="tile-blank">'+icon(isVideo(f)?'film':'image',22)+'</span>'
 const same=(a:Draft|null,b:Draft)=>!!a&&JSON.stringify(a)===JSON.stringify(b)
@@ -9,6 +11,33 @@ const same=(a:Draft|null,b:Draft)=>!!a&&JSON.stringify(a)===JSON.stringify(b)
 export function builder(root:HTMLElement,p:Detail){
   let draft=structuredClone(p.draft),dirty=false,busy=false,saving=false,timer=0,saveText='All changes saved'
   let lastUndo:(()=>void)|null=null
+  // A new or untouched gallery (never published, nothing placed, no custom section names) gets sections that fit its
+  // files: Photos for a photo set, the film sections for video, both for a mix. Anything the creator has touched is kept.
+  const LEGACY='["Highlight Film","Social Clips"]'
+  const untouched=!p.published&&!draft.message&&!draft.featured&&!draft.coverFile&&draft.sections.every(s=>!s.items.length)&&(!draft.sections.length||JSON.stringify(draft.sections.map(s=>s.name))===LEGACY)
+  const ready=()=>p.files.filter(a=>a.state!=='uploading')
+  if(untouched){
+    const r=ready(),video=r.some(isVideo),photo=r.some(isPhoto)
+    draft.sections=video&&photo?[{name:'Films',items:[]},{name:'Photos',items:[]}]:video?[{name:'Highlight Film',items:[]},{name:'Social Clips',items:[]}]:photo?[{name:'Photos',items:[]}]:r.length?[{name:'Files',items:[]}]:[]
+  }
+  // The first step's action, at the top: place every ready file at once (videos to the film sections, photos to Photos).
+  function addAll(only?:string[]){
+    const included=new Set(draft.sections.flatMap(s=>s.items)),left=ready().filter(f=>!included.has(f.id)&&(!only||only.includes(f.id)))
+    if(!draft.sections.length)draft.sections.push({name:'Gallery',items:[]})
+    const at=(name:string,fallback:number)=>{const i=draft.sections.findIndex(s=>s.name===name);return i<0?fallback:i}
+    for(const f of left){
+      const i=isVideo(f)?(isVertical(f)?at('Social Clips',at('Films',0)):at('Highlight Film',at('Films',0))):isPhoto(f)?at('Photos',draft.sections.length-1):at('Files',draft.sections.length-1)
+      draft.sections[i].items.push(f.id)
+    }
+    return left.length
+  }
+  function startCard(available:Asset[]){
+    if(itemCount())return ''
+    if(!available.length)return '<div class="builder-start"><div><h2>Upload files first</h2><p>This gallery is empty and the project has no files yet. Upload your photos or films, then come back to place them.</p></div><div class="builder-start-actions"><a class="primary" href="#project/'+p.id+'/files">'+icon('upload',16)+'Upload files</a></div></div>'
+    const photos=available.filter(isPhoto).length,videos=available.filter(isVideo).length,n=available.length
+    const noun=photos===n?(n===1?'photo':'photos'):videos===n?(n===1?'video':'videos'):(n===1?'file':'files')
+    return '<div class="builder-start"><div><h2>Build the gallery</h2><p>'+n+' '+noun+' ready in this project. Add them all, or choose the ones to send.</p></div><div class="builder-start-actions"><button class="primary" data-do="add-all">'+icon('plus',16)+(n===1?'Add the '+noun:'Add all '+n+' '+noun)+'</button><button class="secondary" data-pick="-1">Choose '+noun.replace(/^(photo|video|file)$/,'$1s')+'</button></div></div>'
+  }
   const file=(id:string)=>p.files.find(f=>f.id===id)
   const itemCount=()=>draft.sections.reduce((n,s)=>n+s.items.length,0)
   const announce=(text:string)=>{const el=root.querySelector('[data-announce]');if(el){el.textContent='';setTimeout(()=>{el.textContent=text},30)}}
@@ -72,10 +101,14 @@ export function builder(root:HTMLElement,p:Detail){
   const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
   const plusDays=(n:number)=>{const d=new Date();d.setDate(d.getDate()+n);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
   const longDate=(day:string)=>new Date(day+'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'})
+  // The closing date and the reminder are separate: the date governs the link; the reminder needs an address.
+  // A reminder is only promised when there is one to send it to (typed here, else the linked client's).
   function expirySetting(){
-    const on=!!p.expires,email=p.reminderEmail||p.clientEmail
+    const on=!!p.expires,email=p.reminderEmail||p.clientEmail,fromClient=!p.reminderEmail&&!!p.clientEmail
+    const when=p.published?'Saving a date applies to the live link right away.':'The date applies once you publish.'
+    const reminder=p.expired?'':email?'Reminder: Rosette emails <b>'+esc(email)+'</b>'+(fromClient?' (from the client record)':'')+' a week before and the day before.':'<b>No reminder will be sent</b>: add your client’s email to send one.'+(p.clientId?'':' This project isn’t linked to a client record.')+' The link still closes on the date.'
     return '<div class="expiry-setting"><label class="check-line"><input type="checkbox" data-expiry-on '+(on?'checked':'')+'>Close the link on a date</label>'+
-      (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Remind<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"></label></div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':email?'Rosette emails '+esc(email)+' a week before and the day before, so they download in time.':'Add your client’s email and Rosette reminds them a week before and the day before.')+'</small>':'<small>Rosette reminds your client before it closes.</small>')+'</div>'
+      (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Reminder email<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"></label></div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':'Closes at the end of '+esc(longDate(p.expires))+'. '+when)+'</small><small class="reminder-line'+(email||p.expired?'':' warn')+'">'+reminder+'</small>':'<small>Off: the link stays open until you unpublish it. If you set a date, Rosette can email your client before it closes.</small>')+'</div>'
   }
   async function saveExpiry(day:string,email:string){
     const at=day?new Date(day+'T23:59:59.999').getTime():null
@@ -95,24 +128,42 @@ export function builder(root:HTMLElement,p:Detail){
     if(!p.published)return {cls:'',text:'Private draft',note:'Only you can see this gallery until you publish it.'}
     if(p.expired)return {cls:'',text:'Closed',note:'The client link stopped working on '+longDate(p.expires)+'.'}
     if(!dirty&&same(p.live,draft))return {cls:'live',text:'Live · up to date',note:'Your client sees exactly this version.'}
-    return {cls:'pending',text:'Live · unpublished changes',note:'Your client still sees the last published version.'}
+    return {cls:'pending',text:'Live · unpublished changes',note:'Your client still sees the last published version until you publish.'}
   }
+  // What the client link opens next to what the builder holds, from the unsaved draft as the creator edits.
+  const kinds=new Map(p.files.map(f=>[f.id,kindOf(f.mime,f.name)]))
+  const versions=()=>versionLine(summarize(p.published?p.live:null,draft,id=>kinds.get(id)||'file'))
+  const publishedText=()=>p.publishedAt?'Changes published '+new Date(p.publishedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.':''
   const upToDate=()=>p.published&&!dirty&&same(p.live,draft)
   const publishHint=()=>!itemCount()?'Add at least one file to a section to publish.':upToDate()?'Nothing new to publish.':!p.downloads?'Downloads are off: your client can watch but not download originals.':''
   let focusAfter=''
+  // The phone bar: status and what the link opens, then the one action for now (publish, or copy an up-to-date link).
+  function barHTML(){
+    const st=liveState()
+    return '<span class="delivery-bar-text"><span class="status '+st.cls+'">'+st.text+'</span><small data-versions>'+esc(versions())+'</small></span>'+(p.published&&upToDate()?'<button data-do="copy" class="secondary small">'+icon('link',14)+'Copy link</button>':'<button data-do="publish" class="primary small" '+(!itemCount()||upToDate()?'disabled':'')+'>'+(p.published?'Publish changes':'Publish gallery')+'</button>')
+  }
   function render(){
     const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
-    const st=liveState(),blocked=!itemCount()||upToDate(),label=p.published?'Publish changes':'Publish gallery'
-    root.innerHTML='<div class="builder"><section><div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label><p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p><p class="feature-hint">'+icon('image',14)+' '+(draft.coverFile&&file(draft.coverFile)?'Cover photo: <b>'+esc(file(draft.coverFile)?.name)+'</b>. It fills the banner at the top of the gallery.':'Pick a cover photo with the picture button on any tile. It fills the banner at the top of the gallery.')+'</p>'+coverPosition()+'</div>'+
+    const st=liveState(),blocked=!itemCount()||upToDate(),label=p.published?'Publish changes':'Publish gallery',previewLabel=p.published&&!upToDate()?'Preview draft':'Preview as client'
+    // Guidance only where it applies: the featured film once there's a video placed, the cover once there's a frame to use.
+    const placed=included.map(file),hasVideo=placed.some(isVideo),hasFrame=placed.some(f=>f?.poster)
+    if(!draft.sections.length&&available.length)draft.sections.push({name:'Gallery',items:[]})
+    root.innerHTML='<div class="builder"><section>'+startCard(available)+'<div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label>'+(hasVideo||draft.featured?'<p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p>':'')+(hasFrame||draft.coverFile?'<p class="feature-hint">'+icon('image',14)+' '+(draft.coverFile&&file(draft.coverFile)?'Cover photo: <b>'+esc(file(draft.coverFile)?.name)+'</b>. It fills the banner at the top of the gallery.':'Pick a cover photo with the picture button on any tile. It fills the banner at the top of the gallery.')+'</p>':'')+coverPosition()+'</div>'+
       '<div class="section-title"><h2>Sections</h2><button class="plain" data-do="section">'+icon('plus',15)+'Add section</button></div>'+
       draft.sections.map((s,i)=>'<div class="builder-section"><div class="section-row"><label class="section-name-wrap">'+icon('edit',14)+'<input class="section-name" aria-label="Name of section '+(i+1)+' of '+draft.sections.length+'" maxlength="80" data-name="'+i+'" value="'+esc(s.name)+'"></label><span class="subtle">'+s.items.length+'</span>'+sectionControls(i)+'</div>'+
         '<ul class="tile-grid" data-list="'+i+'">'+s.items.map((id,j)=>tile(id,i,j)).join('')+'<li class="tile tile-add"><button class="add-file" data-pick="'+i+'" '+(available.length?'':'disabled')+'>'+icon('plus',18)+'<span>'+(available.length?'Add files':'All files added')+'</span></button></li></ul></div>').join('')+'</section>'+
       // One status, in one place: what the client sees, plus whether the draft is saved.
-      '<aside class="delivery" id="delivery"><h2 tabindex="-1">Delivery</h2><span class="status '+st.cls+'">'+st.text+'</span><p class="delivery-note">'+st.note+' <span class="save-state" id="draft-state">'+esc(saveText)+'</span></p><span class="sr-only" aria-live="polite" data-announce></span>'+
-      '<div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>'+(p.published?'<b>Applies to the live gallery right away.</b>':'Off by default. Applies when you publish.')+'</small></div>'+expirySetting()+
-      '<button data-do="preview" class="secondary">'+icon('eye',16)+'Preview as client</button><button data-do="publish" class="primary" '+(blocked?'disabled':'')+'>'+icon('layers',16)+label+'</button><p class="delivery-hint" data-hint>'+publishHint()+'</p>'+
-      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><div class="share-actions"><button class="secondary small" data-do="copy">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open</a></div><div class="share-actions"><button class="plain" data-do="rotate">Replace link</button><button class="plain danger" data-do="unpublish">Unpublish</button></div></div>':'')+replies()+'<div class="form-error" role="alert"></div></aside>'+
-      '<div class="delivery-bar"><span class="status '+st.cls+'">'+st.text+'</span><button data-do="publish" class="primary small" '+(blocked?'disabled':'')+'>'+label+'</button></div></div>'
+      '<aside class="delivery" id="delivery"><h2 tabindex="-1">Delivery</h2><span class="status '+st.cls+'">'+st.text+'</span><p class="version-line" data-versions>'+esc(versions())+'</p><span class="sr-only" aria-live="polite" data-announce></span>'+
+      // Draft content: edits save as a private draft and reach the client only when published.
+      '<div class="delivery-group"><h3>Draft content</h3><p class="delivery-note">'+st.note+' <span class="save-state" id="draft-state">'+esc(saveText)+'</span> <span class="save-state" data-published>'+esc(publishedText())+'</span></p>'+
+      '<button data-do="preview" class="secondary">'+icon('eye',16)+'<span data-preview-label>'+previewLabel+'</span></button><button data-do="publish" class="primary" '+(blocked?'disabled':'')+'>'+icon('layers',16)+label+'</button><p class="delivery-hint" data-hint>'+publishHint()+'</p></div>'+
+      // Live link settings: these change what the shared link allows, without publishing the draft.
+      '<div class="delivery-group"><h3>'+(p.published?'Live link settings':'Link settings')+'</h3><p class="delivery-note">'+(p.published?'These apply to the link your client already has, right away. They don’t publish your draft.':'These take effect when you first publish.')+'</p>'+
+      (p.published?'<div class="share-box"><label>Client link<input readonly value="'+esc(location.origin+'/g/'+p.token)+'"></label><div class="share-actions"><button class="secondary small" data-do="copy">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open live gallery</a></div></div>':'')+
+      '<div class="download-setting"><label class="check-line"><input type="checkbox" data-downloads '+(p.downloads?'checked':'')+'>Allow original downloads</label><small>'+(p.published?(p.downloads?'Anyone with this link can download originals and the full archive.':'Viewing only: originals and Download all are blocked.')+' Changes take effect immediately.':'Off by default. Takes effect when you first publish.')+'</small></div>'+expirySetting()+
+      (p.published?'<details class="manage-link"><summary>Manage link</summary><div class="manage-row"><div><b>Replace link</b><small>Makes a new link. The current link stops working right away; send the new one to your client.</small></div><button class="secondary small" data-do="rotate">Replace link</button></div><div class="manage-row"><div><b>Unpublish</b><small>Takes the gallery offline. The current link stops working; your draft and files stay.</small></div><button class="secondary small danger-text" data-do="unpublish">Unpublish</button></div></details>':'')+'</div>'+
+      replies()+'<div class="form-error" role="alert"></div></aside>'+
+      '<div class="delivery-bar">'+barHTML()+'</div></div>'
     refreshSteps()
     // The sticky phone bar steps aside while the full Delivery panel is on screen.
     const panel=root.querySelector('#delivery'),bar=root.querySelector<HTMLElement>('.delivery-bar')
@@ -124,9 +175,12 @@ export function builder(root:HTMLElement,p:Detail){
   function setSave(text:string){saveText=text;const label=root.querySelector('#draft-state');if(label)label.textContent=text}
   function syncStatus(){
     const st=liveState()
-    root.querySelectorAll('.delivery .status,.delivery-bar .status').forEach(el=>{el.className='status '+st.cls;el.textContent=st.text})
+    root.querySelectorAll('.delivery .status').forEach(el=>{el.className='status '+st.cls;el.textContent=st.text})
+    const bar=root.querySelector('.delivery-bar');if(bar&&!bar.contains(document.activeElement))bar.innerHTML=barHTML()
     const note=root.querySelector('.delivery-note');if(note)note.firstChild!.textContent=st.note+' '
     const hint=root.querySelector('[data-hint]');if(hint)hint.textContent=publishHint()
+    root.querySelectorAll('[data-versions]').forEach(el=>el.textContent=versions())
+    const pl=root.querySelector('[data-preview-label]');if(pl)pl.textContent=p.published&&!upToDate()?'Preview draft':'Preview as client'
     root.querySelectorAll<HTMLButtonElement>('[data-do=publish]').forEach(b=>b.disabled=!itemCount()||upToDate())
     refreshSteps()
   }
@@ -183,7 +237,8 @@ export function builder(root:HTMLElement,p:Detail){
   function pick(section:number){
     const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
     const folders=[...new Set(available.map(f=>f.folder))]
-    const d=dialog('Add files to '+draft.sections[section].name,'<form class="picker">'+folders.map(fo=>{const list=available.filter(f=>f.folder===fo);return '<fieldset><legend><span>'+esc(fo)+'</span><button type="button" class="plain" data-all="'+esc(fo)+'">Select all '+list.length+'</button></legend><div class="pick-grid">'+list.map(f=>'<label class="pick-item"><input type="checkbox" name="pick" value="'+esc(f.id)+'" data-folder="'+esc(fo)+'"><span class="pick-thumb">'+thumb(f)+(isVideo(f)?'<i>'+icon('play',11)+'</i>':'')+'</span><span class="pick-name">'+esc(f.name)+'</span></label>').join('')+'</div></fieldset>'}).join('')+
+    // section -1: the first-step picker, which sorts what's chosen into the right sections like "Add all".
+    const d=dialog(section<0?'Choose files for the gallery':'Add files to '+draft.sections[section].name,'<form class="picker">'+folders.map(fo=>{const list=available.filter(f=>f.folder===fo);return '<fieldset><legend><span>'+esc(fo)+'</span><button type="button" class="plain" data-all="'+esc(fo)+'">Select all '+list.length+'</button></legend><div class="pick-grid">'+list.map(f=>'<label class="pick-item"><input type="checkbox" name="pick" value="'+esc(f.id)+'" data-folder="'+esc(fo)+'"><span class="pick-thumb">'+thumb(f)+(isVideo(f)?'<i>'+icon('play',11)+'</i>':'')+'</span><span class="pick-name">'+esc(f.name)+'</span></label>').join('')+'</div></fieldset>'}).join('')+
       '<div class="dialog-actions"><span class="subtle" data-count>0 selected</span><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary" disabled>Add files</button></div></form>')
     d.classList.add('wide-modal')
     const f=d.querySelector<HTMLFormElement>('form')!,submit=f.querySelector<HTMLButtonElement>('[type=submit]')!
@@ -192,8 +247,8 @@ export function builder(root:HTMLElement,p:Detail){
     f.querySelectorAll<HTMLButtonElement>('[data-all]').forEach(b=>b.addEventListener('click',()=>{const boxes=[...f.querySelectorAll<HTMLInputElement>('input[data-folder="'+CSS.escape(b.dataset.all!)+'"]')],on=!boxes.every(x=>x.checked);boxes.forEach(x=>x.checked=on);update()}))
     f.querySelector('[data-cancel]')!.addEventListener('click',()=>d.close())
     let added=0
-    f.addEventListener('submit',e=>{e.preventDefault();const ids=[...f.querySelectorAll<HTMLInputElement>('input:checked')].map(x=>x.value);draft.sections[section].items.push(...ids);added=ids.length;d.close()})
-    d.addEventListener('close',()=>{focusAfter='[data-pick="'+section+'"]';if(added){mark();render();announce(added+' file'+(added===1?'':'s')+' added to '+draft.sections[section].name)}else root.querySelector<HTMLElement>(focusAfter)?.focus()},{once:true})
+    f.addEventListener('submit',e=>{e.preventDefault();const ids=[...f.querySelectorAll<HTMLInputElement>('input:checked')].map(x=>x.value);if(section<0)addAll(ids);else draft.sections[section].items.push(...ids);added=ids.length;d.close()})
+    d.addEventListener('close',()=>{focusAfter=section<0?'[data-do="publish"]':'[data-pick="'+section+'"]';if(added){mark();render();announce(added+' file'+(added===1?'':'s')+' added'+(section<0?'':' to '+draft.sections[section].name))}else root.querySelector<HTMLElement>(focusAfter)?.focus()},{once:true})
   }
   // Keyboard path for moving a tile to another section.
   function moveTo(i:number,j:number){
@@ -243,10 +298,11 @@ export function builder(root:HTMLElement,p:Detail){
     if(action==='copy'){void copyLink(location.origin+'/g/'+p.token);return}
     if(action==='copy-loved'){const names=p.hearts.map(file).filter(Boolean).map(f=>f!.name).join('\n');void navigator.clipboard.writeText(names).then(()=>notify('Copied '+p.hearts.length+' file name'+(p.hearts.length===1?'':'s')),()=>notify('Couldn’t copy. Select the names in the email instead.'));return}
     if(action==='rotate'||action==='unpublish'){
-      const yes=await confirmDialog(action==='rotate'?'Replace this share link?':'Unpublish this gallery?','The current client link will stop working immediately.',action==='rotate'?'Replace link':'Unpublish',action==='unpublish')
+      const yes=await confirmDialog(action==='rotate'?'Replace this client link?':'Unpublish this gallery?',action==='rotate'?'The link your client has now stops working right away, and Rosette makes a new one. Send the new link to your client. Your gallery, draft and settings don’t change.':'The link your client has now stops working right away. Your draft, files and settings stay here. Publishing again makes a new link.',action==='rotate'?'Replace link':'Unpublish',action==='unpublish')
       if(yes)void operate(action);else root.querySelector<HTMLElement>('[data-do="'+action+'"]')?.focus();return
     }
     if(action==='preview'||action==='publish'){await operate(action);return}
+    if(action==='add-all'){const n=addAll();focusAfter='[data-do="publish"]';mark();render();announce(n+' file'+(n===1?'':'s')+' added. Preview or publish when you’re ready.');return}
     if(action==='moveto'&&j!==undefined){moveTo(i,j);return}
     if(action==='section'){draft.sections.push({name:'New section',items:[]});mark();render();root.querySelectorAll<HTMLInputElement>('.section-name')[draft.sections.length-1]?.select();return}
     const list=j===undefined?draft.sections:draft.sections[i].items,idx=j??i

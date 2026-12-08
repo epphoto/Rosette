@@ -68,7 +68,7 @@ test('Inquiry form edges', async t => {
     await send({ name, message, email: 'ZOE@Example.COM ' })
     const j = (await jobs()).find((x: any) => x.title === 'Inquiry from ' + name)
     assert.ok(j, 'job with the exact name')
-    assert.equal(j.notes, message.trim())
+    assert.equal(j.inquiry, message.trim()); assert.equal(j.notes, "")
     const d = await ok(request('/api/crm/opportunities/' + j.id, 'GET', A))
     assert.equal(d.contacts[0].email, 'zoe@example.com')
   })
@@ -101,6 +101,8 @@ test('Inquiry form edges', async t => {
     await ok(request('/api/crm/opportunities/' + j.id + '/stage', 'POST', A, { stage: 'conversation' }))
     const after = (await jobs()).find((x: any) => x.id === j.id)
     assert.equal(after.source, 'Instagram'); assert.equal(after.stage, 'conversation'); assert.equal(after.service, 'Event')
+    // The prospect's message stays as sent when the creator edits the job and its notes.
+    assert.equal(after.inquiry, 'Hi'); assert.equal(after.shootDate, '2027-03-14'); assert.equal(after.inquiryDate, '')
   })
 
   await t.test('the studio’s current name and logo show on the form; the link stays the same', async () => {

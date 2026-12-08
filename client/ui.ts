@@ -1,11 +1,12 @@
-export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;duration:number;poster:boolean;preview:boolean}
+import type { Summary } from './versions.ts'
+export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;originalWidth?:number;originalHeight?:number;duration:number;poster:boolean;preview:boolean}
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
-export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;items:number;token:string;downloads:boolean;updated:number;count:number}
+export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Note {id:string;reaction:string;label:string;message:string;name:string;created:number}
-export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string}
+export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string;reminderTo:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
 export interface Studio {workspace:Workspace;projects:Project[];used:number;limit:number;pending:number}
-export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[];expires?:string;hearts?:string[]}
+export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[];expires?:string;hearts?:string[];published?:boolean;pending?:boolean;liveCount?:number}
 const entities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
 export const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>entities[c])
 const strokes:Record<string,string>={
@@ -31,7 +32,7 @@ const strokes:Record<string,string>={
   chat:'<path d="M4 5h16v11H9l-5 4z"/>',
   heart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
   columns:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
-  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',chart:'<path d="M3 20h18M6 16v-5m5 5V6m5 10v-7m4 7v-3"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',chart:'<path d="M3 20h18M6 16v-5m5 5V6m5 10v-7m4 7v-3"/>',moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',
   arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',
   shield:'<path d="m12 2 8 4v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8 12 3 3 5-6"/>',lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>'
