@@ -6,6 +6,7 @@ import { query, transaction } from './db.ts'
 import type { Row } from './db.ts'
 import { body, fail, json, str } from './util.ts'
 import { defaultFolders, emptyDraft, projectFields } from './catalog.ts'
+import { formSettings, setFormOpen } from './inquiry-form.ts'
 
 
 type Q = typeof query
@@ -117,6 +118,8 @@ export async function crm(req: Request, parts: string[], w: Row): Promise<Respon
     }
   }
   if (resource === 'inquiries' && method === 'POST') return createInquiry(w, b)
+  if (resource === 'inquiry-form' && method === 'GET') return formSettings(w)
+  if (resource === 'inquiry-form' && method === 'POST') return setFormOpen(w, b)
 
   if (resource === 'opportunities') {
     if (!id && method === 'GET') {
@@ -288,12 +291,16 @@ async function createContact(q: Q, w: Row, client: string, b: Row) {
 
 // One form creates (or reuses) the client and contact, then the job and its first follow-up.
 async function createInquiry(w: Row, b: Row) {
+  return json(await transaction(q => addInquiry(q, w, b)), 201)
+}
+// The one way an inquiry is made: by the creator in Clients, or by a prospect through the studio's inquiry form.
+export async function addInquiry(q: Q, w: Row, b: Row): Promise<{ opportunity: string, client: string }> {
   const title = required(b.title, 160, 'job title')
   const fields = { service: text(b.service, 80, 'service type'), source: text(b.source, 80, 'lead source'), notes: text(b.notes, 4000, 'notes'), value: cents(b.value), currency: currency(b.currency), shootDate: day(b.shootDate, 'shoot date') }
   const followup = b.followup && (b.followup.due || b.followup.action) ? { action: required(b.followup.action || 'Reply to inquiry', 160, 'next action'), due: day(b.followup.due, 'follow-up date', false) } : null
   const contactInput = b.contact && (b.contact.id || b.contact.name || b.contact.email) ? b.contact : null
   if (contactInput && !contactInput.id && !String(contactInput.name || '').trim()) fail(400, 'Add the contact’s name, or leave the contact fields empty.')
-  const result = await transaction(async q => {
+  {
     let client: string
     if (b.client?.id) client = (await own(q, 'clients', b.client.id, w.id, 'Client')).id
     else client = await createClient(q, w, { name: b.client?.name, kind: b.client?.kind })
@@ -308,11 +315,10 @@ async function createInquiry(w: Row, b: Row) {
     await q('INSERT INTO opportunities(id,owner,client,contact,title,service,source,notes,value_cents,currency,shoot_date,stage,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       [id, w.id, client, contact, title, fields.service, fields.source, fields.notes, fields.value, fields.currency, fields.shootDate, 'new', now, now])
     if (followup) await q('INSERT INTO followups(id,owner,client,opportunity,action,due,created,updated) VALUES(?,?,?,?,?,?,?,?)', [randomUUID(), w.id, client, id, followup.action, followup.due, now, now])
-    await log(q, w, client, id, 'created', [from ? 'From ' + from : '', fields.service, fields.source ? 'via ' + fields.source : ''].filter(Boolean).join(' · '))
+    await log(q, w, client, id, 'created', [from ? 'From ' + from : '', fields.service, fields.source ? 'via ' + fields.source : '', text(b.via, 120, 'note')].filter(Boolean).join(' · '))
     await touch(q, client)
     return { opportunity: id, client }
-  })
-  return json(result, 201)
+  }
 }
 
 async function opportunityDetail(w: Row, id: string) {

@@ -2,6 +2,7 @@ import { auth, user } from './auth.ts'
 import { cloud, query } from './db.ts'
 import { body, fail, HttpError, json, raster, str, unticket } from './util.ts'
 import { editorial, fileAction, gallery, initFile, media, owned, ownerFile, projects, serve, storageUsage } from './catalog.ts'
+import { formPage, submitForm } from './inquiry-form.ts'
 import { localPut } from './storage.ts'
 import { crm } from './crm.ts'
 import { joinWaitlist } from './waitlist.ts'
@@ -40,6 +41,8 @@ export async function handle(req:Request):Promise<Response>{
     if(route==='gallery'&&action)return await galleryAction(req,id,action,clientIp(req))
     if(route==='gallery'&&method==='GET')return await gallery(id)
     if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req),clientIp(req))
+    if(route==='form'&&id&&!action&&method==='GET')return await formPage(id)
+    if(route==='form'&&id&&!action&&method==='POST')return await submitForm(id,await body(req),clientIp(req))
     if(route==='auth'&&method==='POST')return await auth(req,id,await body(req))
     if(route==='storage'&&!id&&method==='GET')return await storageUsage(req)
     if(route==='projects'&&!action&&['GET','PATCH','POST','DELETE'].includes(method))return await projects(req,method==='GET'?{}:await body(req),id)

@@ -1960,3 +1960,52 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus,#studio-main:focus{outline:none}
   .su-stat{padding:10px 11px}
   .su-stat dd{font-size:1.05rem}
 }
+/* Public inquiry form (/i/<token>): one column, the studio's own name, logo and accent, nothing else. */
+.iq{min-height:100svh;display:grid;justify-items:center;align-content:start;padding:clamp(20px,6vh,72px) 16px 48px;background:var(--bg-2)}
+.iq-card{width:min(100%,560px);padding:clamp(22px,4vw,36px);border:1px solid var(--line);border-radius:22px;background:var(--panel)}
+.iq-head{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.iq-mark,.fs-mark{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:var(--brand);color:#fff;font-size:.95rem;font-weight:600}
+.iq-mark img,.fs-mark img{width:100%;height:100%;object-fit:cover;background:#fff}
+.iq-studio{font-weight:600;font-size:.95rem;overflow-wrap:anywhere}
+.iq h1{margin:0 0 22px;font-size:clamp(1.6rem,6vw,2.1rem);line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
+.iq h1:focus{outline:none}
+.iq-lede{margin:-8px 0 0;color:var(--muted);line-height:1.55}
+.iq-form{gap:20px}
+.iq-form input,.iq-form textarea{font-size:16px}
+.iq-form textarea{min-height:140px;resize:vertical}
+.iq-hint{font-size:.8rem;font-weight:400;color:var(--muted);line-height:1.45}
+.iq-send{width:100%;min-height:50px;font-size:1rem}
+.iq-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.iq-preview{margin:0 0 18px;padding:9px 12px;border-radius:10px;background:var(--raised);color:var(--muted);font-size:.84rem}
+.iq-done h1{margin-bottom:16px}
+.iq-state h1{margin-bottom:12px}
+.iq-state p{margin:0 0 18px;color:var(--muted);line-height:1.55}
+.iq-paused{margin-top:-6px}
+/* Clients › Inquiry form dialog */
+.fs{display:grid;gap:16px}
+.fs .dialog-note{margin:0}
+.fs-studio{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
+.fs-mark{--brand:var(--accent);width:38px;height:38px;font-size:.85rem}
+.fs-studio div{display:grid;gap:2px;min-width:0}
+.fs-studio b{overflow-wrap:anywhere}
+.fs-studio small{font-size:.8rem;color:var(--muted)}
+.fs-switch b{font-weight:600}
+.fs-state{margin:-12px 0 0;font-size:.84rem;color:var(--muted)}
+.fs-places{margin:0;padding:0;border:0;display:grid;gap:10px}
+.fs-places legend{padding:0;margin-bottom:10px;font-size:.88rem;font-weight:600}
+.fs-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fs-choice{position:relative;display:block;cursor:pointer}
+.fs-choice input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.fs-choice span{display:grid;gap:2px;height:100%;padding:11px 12px;border:1px solid var(--line-2);border-radius:12px;background:var(--panel)}
+.fs-choice b{font-size:.88rem;font-weight:600}
+.fs-choice small{font-size:.76rem;color:var(--muted)}
+.fs-choice input:checked+span{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.fs-choice input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
+.fs-why{margin:0;font-size:.8rem;color:var(--muted);line-height:1.5}
+.fs-link{display:flex;gap:8px}
+.fs-link input{flex:1;min-width:0;font-size:.86rem;color:var(--muted)}
+.fs .dialog-actions{margin-top:2px}
+@media (max-width:560px){.fs-choices{grid-template-columns:minmax(0,1fr)}.fs-link{flex-direction:column}.fs-link .primary{width:100%}}
+.job-meta .job-source{padding:1px 8px;border-radius:999px;background:var(--raised);color:var(--ink);font-size:.74rem;font-weight:500}
+.fs-studio small .textlink{display:inline;padding:0;min-height:0;margin-left:2px}
+.sidebar-end{display:grid;gap:2px}

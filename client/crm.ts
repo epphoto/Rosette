@@ -1,6 +1,6 @@
 // CRM screens: overview (follow-ups first), pipeline, job detail, clients and client detail.
 // All data comes from /api/crm, which scopes every read and write to the signed-in workspace.
-import { api, ApiError, busyForm, confirmDialog, dateText, dialog, esc, fieldError, icon, message, notify } from './ui.ts'
+import { api, ApiError, busyForm, confirmDialog, copyLink, dateText, dialog, esc, fieldError, icon, initials, message, notify } from './ui.ts'
 import { projectForm, setCrumbs } from './studio.ts'
 
 type Money = { currency: string, cents: number, count: number }
@@ -16,7 +16,7 @@ interface LinkedProject { id: string, title: string, clientText: string, date: s
 const STAGES: [string, string][] = [['new', 'New inquiry'], ['conversation', 'In conversation'], ['proposal', 'Proposal sent'], ['booked', 'Booked'], ['lost', 'Lost']]
 const stageName = (s: string) => STAGES.find(x => x[0] === s)?.[1] || s
 const SERVICES = ['Brand film', 'Product launch', 'Event', 'Wedding', 'Social content', 'Real estate', 'Portrait session', 'Music video', 'Documentary', 'Other']
-const SOURCES = ['Referral', 'Website', 'Instagram', 'TikTok', 'Google', 'Repeat client', 'Event or networking', 'Other']
+const SOURCES = ['Referral', 'Website', 'Instagram', 'TikTok', 'Google', 'Repeat client', 'Event or networking', 'Inquiry form', 'Other']
 const ACTIONS = ['Reply to inquiry', 'Send estimate', 'Send proposal', 'Confirm shoot location', 'Check in', 'Send contract', 'Confirm shoot date']
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD']
 
@@ -42,7 +42,8 @@ const moneyList = (list: Money[]) => { const set = list.filter(m => m.cents); re
 const valueInput = (cents: number) => cents ? (cents / 100).toFixed(cents % 100 ? 2 : 0) : ''
 
 // ---------- small helpers ----------
-const options = (values: string[], selected = '', blank = '') => (blank ? '<option value="">' + esc(blank) + '</option>' : '') + values.map(v => '<option ' + (v === selected ? 'selected' : '') + '>' + esc(v) + '</option>').join('')
+// A saved value that isn't in the list (an older or custom source) stays selectable, so editing a job never drops it.
+const options = (values: string[], selected = '', blank = '') => (blank ? '<option value="">' + esc(blank) + '</option>' : '') + (selected && !values.includes(selected) ? [selected, ...values] : values).map(v => '<option ' + (v === selected ? 'selected' : '') + '>' + esc(v) + '</option>').join('')
 const stageOptions = (current: string) => STAGES.map(([v, l]) => '<option value="' + v + '" ' + (v === current ? 'selected' : '') + '>' + l + '</option>').join('')
 async function act(button: HTMLButtonElement | null, job: () => Promise<void>) {
   if (button?.disabled) return
@@ -59,9 +60,10 @@ function wireQuickDates(scope: HTMLElement, input: HTMLInputElement) {
 
 // ---------- shell ----------
 function header(root: HTMLElement, active: string, subtitle: string) {
-  root.innerHTML = '<div class="headrow"><div><h1>Clients</h1><p>' + esc(subtitle) + '</p></div><button class="primary" data-add-inquiry>' + icon('plus', 16) + 'Add inquiry</button></div>' +
+  root.innerHTML = '<div class="headrow"><div><h1>Clients</h1><p>' + esc(subtitle) + '</p></div><div class="head-actions"><button class="secondary" data-inquiry-form aria-haspopup="dialog">' + icon('link', 16) + 'Inquiry form</button><button class="primary" data-add-inquiry>' + icon('plus', 16) + 'Add inquiry</button></div></div>' +
     '<nav class="tabs" aria-label="Client sections">' + [['', 'Follow-ups', 'calendar'], ['pipeline', 'Pipeline', 'columns'], ['clients', 'All clients', 'users']].map(([h, l, i]) => '<a href="#crm' + (h ? '/' + h : '') + '" class="' + (active === (h || 'overview') ? 'active' : '') + '" ' + (active === (h || 'overview') ? 'aria-current="page"' : '') + '>' + icon(i, 17) + l + '</a>').join('') + '</nav><div class="crm-body"></div>'
   root.querySelector('[data-add-inquiry]')!.addEventListener('click', () => inquiryForm())
+  root.querySelector('[data-inquiry-form]')!.addEventListener('click', () => void formSharing())
   setCrumbs([['Clients', '#crm/clients'], [active === 'pipeline' ? 'Pipeline' : active === 'clients' ? 'All clients' : 'Follow-ups', '']], root)
   return root.querySelector<HTMLElement>('.crm-body')!
 }
@@ -171,7 +173,7 @@ function wireEstimates(scope: ParentNode, jobs: Job[], refresh: () => void) {
 // ---------- pipeline ----------
 function jobCard(j: Job, withStage = true) {
   return '<article class="job-card stage-' + j.stage + '"><a class="job-link" href="#crm/job/' + esc(j.id) + '"><b>' + esc(j.title) + '</b><span>' + esc(j.clientName) + '</span></a>' +
-    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : j.stage === 'lost' ? '<span class="subtle">No estimate</span>' : '<button type="button" class="add-estimate" data-estimate="' + esc(j.id) + '">' + icon('plus', 13) + 'Add estimate</button>') + (j.shootDate ? '<span>' + icon('film', 13) + dateText(j.shootDate) + '</span>' : '') + '</div>' +
+    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : j.stage === 'lost' ? '<span class="subtle">No estimate</span>' : '<button type="button" class="add-estimate" data-estimate="' + esc(j.id) + '">' + icon('plus', 13) + 'Add estimate</button>') + (j.shootDate ? '<span>' + icon('film', 13) + dateText(j.shootDate) + '</span>' : '') + (j.source ? '<span class="job-source" title="Lead source">' + esc(j.source) + '</span>' : '') + '</div>' +
     (j.next ? '<div class="job-next ' + dueClass(j.next.due) + '">' + icon('calendar', 13) + '<span>' + esc(dueLabel(j.next.due)) + ' · ' + esc(j.next.action) + '</span></div>' : '') +
     (j.project ? '<a class="job-project" href="#project/' + esc(j.project) + '/gallery">' + icon('layers', 13) + 'Project & gallery</a>' : '') + (withStage ? '<label class="stage-menu"><span class="sr-only">Stage for ' + esc(j.title) + '</span><select data-stage="' + esc(j.id) + '" data-current="' + j.stage + '">' + stageOptions(j.stage) + '</select></label>' : '<span class="status">' + stageName(j.stage) + '</span>') + '</article>'
 }
@@ -345,6 +347,8 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
     '<section class="panel details"><div class="panel-head"><h2>Details</h2><button class="plain" data-edit>Edit</button></div><dl>' +
     '<dt>Client</dt><dd><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a></dd>' +
     '<dt>Contact</dt><dd>' + (contact ? esc(contact.name) + (contact.role ? '<small>' + esc(contact.role) + '</small>' : '') + (contact.email ? '<a href="mailto:' + esc(contact.email) + '">' + esc(contact.email) + '</a>' : '') + (contact.phone ? '<a href="tel:' + esc(contact.phone) + '">' + esc(contact.phone) + '</a>' : '') : '<span class="subtle">None</span>') + '</dd>' +
+    '<dt>Source</dt><dd>' + (j.source ? esc(j.source) : '<span class="subtle">Not set</span>') + '</dd>' +
+    '<dt>Received</dt><dd>' + esc(new Date(j.created).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</dd>' +
     (j.notes ? '<dt>Notes</dt><dd class="pre">' + esc(j.notes) + '</dd>' : '') + '</dl>' +
     '<div class="detail-actions">' + (j.stage !== 'lost' ? '<button class="plain" data-lost>Mark lost</button>' : '') + '<button class="plain danger" data-delete-job>' + icon('trash', 14) + 'Delete job</button></div></section></aside></div>'
   setCrumbs([['Clients', '#crm'], [d.client.name, '#crm/client/' + j.client], [j.title, '']], root)
@@ -461,6 +465,41 @@ async function clientView(root: HTMLElement, id: string, refresh: () => void) {
 // ---------- add inquiry ----------
 // One form: choose or create the client, choose or create the contact, then the job and first follow-up.
 type Picked = { id: string, name: string, contacts: Contact[] }
+// ---------- shareable inquiry form ----------
+// One stable link per studio; ?source= records where it was placed (Instagram bio, website, or anywhere else).
+const PLACES: [string, string, string][] = [['instagram', 'Instagram', 'For your bio'], ['website', 'Website', 'For your contact page'], ['', 'General link', 'Anywhere else']]
+async function formSharing() {
+  const d = dialog('Inquiry form', '<div class="fs" aria-busy="true"><p class="quiet">Loading…</p></div>')
+  d.classList.add('wide-modal')
+  const box = d.querySelector<HTMLElement>('.fs')!
+  let f: { token: string, open: boolean, studio: { name: string, logo: string, accent: string } }
+  try { f = await api('crm/inquiry-form') } catch (e) { box.removeAttribute('aria-busy'); box.innerHTML = '<div class="error" role="alert">' + esc(message(e)) + '</div>'; return }
+  let place = 'instagram'
+  const link = () => location.origin + '/i/' + f.token + (place ? '?source=' + place : '')
+  const render = () => {
+    box.removeAttribute('aria-busy')
+    box.innerHTML = '<p class="dialog-note">Share one link and new inquiries arrive in your pipeline as <b>New inquiry</b>, with where they came from.</p>' +
+      '<div class="fs-studio" style="--accent:' + esc(f.studio.accent) + '"><span class="fs-mark">' + (f.studio.logo ? '<img src="' + esc(f.studio.logo) + '" alt="">' : esc(initials(f.studio.name))) + '</span><div><b>Inquire with ' + esc(f.studio.name) + '</b><small>Your studio name, logo and color. <a class="textlink" href="#settings">Change in Settings</a></small></div></div>' +
+      '<label class="switch fs-switch"><input type="checkbox" role="switch" data-open ' + (f.open ? 'checked' : '') + '><span></span><b>' + (f.open ? 'Taking inquiries' : 'Paused') + '</b></label>' +
+      '<p class="fs-state">' + (f.open ? 'Anyone with the link can send you an inquiry.' : 'Visitors see that you aren’t taking inquiries right now, and nothing new is sent.') + '</p>' +
+      '<fieldset class="fs-places"><legend>Where will you share it?</legend><div class="fs-choices">' + PLACES.map(([v, l, hint]) => '<label class="fs-choice"><input type="radio" name="place" value="' + v + '" ' + (v === place ? 'checked' : '') + '><span><b>' + l + '</b><small>' + hint + '</small></span></label>').join('') + '</div>' +
+      '<p class="fs-why">Every link opens the same form. Rosette records the placement as the inquiry’s source, even if someone forwards it.</p></fieldset>' +
+      '<div class="fs-link"><input readonly aria-label="Inquiry form link" value="' + esc(link()) + '"><button type="button" class="primary" data-copy>' + icon('link', 15) + 'Copy link</button></div>' +
+      '<div class="dialog-actions"><a class="secondary" href="/i/' + esc(f.token) + '?preview=1" target="_blank" rel="noopener">' + icon('external', 15) + 'Preview form</a><button type="button" class="secondary" data-done>Done</button></div>'
+    box.querySelector('[data-copy]')!.addEventListener('click', () => void copyLink(link(), (PLACES.find(p => p[0] === place)![1]) + ' link copied'))
+    box.querySelector('[data-done]')!.addEventListener('click', () => d.close())
+    box.querySelector('.fs-studio a')!.addEventListener('click', () => d.close())
+    box.querySelectorAll<HTMLInputElement>('input[name=place]').forEach(r => r.addEventListener('change', () => { place = r.value; box.querySelector<HTMLInputElement>('.fs-link input')!.value = link() }))
+    const toggle = box.querySelector<HTMLInputElement>('[data-open]')!
+    toggle.addEventListener('change', async () => {
+      toggle.disabled = true
+      try { f = await api('crm/inquiry-form', 'POST', { open: toggle.checked }); notify(f.open ? 'Inquiry form is taking inquiries' : 'Inquiry form paused'); render(); box.querySelector<HTMLInputElement>('[data-open]')!.focus() }
+      catch (e) { toggle.checked = !toggle.checked; toggle.disabled = false; notify(message(e)) }
+    })
+  }
+  render()
+}
+
 export function inquiryForm(preset?: Picked) {
   let picked: Picked | null = preset || null, pickedContact = ''
   const d = dialog('Add inquiry', '<form class="form inquiry-form" novalidate>' +

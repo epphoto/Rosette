@@ -40,6 +40,9 @@ export function mount(host:HTMLElement){
     try{
       // The waiting list stands alone: no session check, no links into the rest of Rosette.
       if(/^\/waitlist\/?$/.test(location.pathname)){waitlistView(root);show();return}
+      // A studio's public inquiry form: no session check, only that studio's identity and the form.
+      const form=/^\/i\/([\w-]+)\/?$/.exec(location.pathname)?.[1]
+      if(form){const {inquiryPage}=await import('./inquire.ts');await inquiryPage(root,form);show();return}
       if(token||params.has('preview')){
         await galleryView(root,token||'',params.get('preview')||'');show();document.title=(root.querySelector('h1')?.textContent||'Client gallery')+' · Gallery';return
       }

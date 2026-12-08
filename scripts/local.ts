@@ -33,7 +33,7 @@ const server=createServer(async (incoming,out)=>{
       const js=stripTypeScriptTypes(await readFile(resolve('.'+url.pathname),'utf8'))
       out.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'});out.end(js);return
     }
-    if(url.pathname==='/'||/^\/waitlist\/?$/.test(url.pathname)||/^\/g\/[\w-]+\/?$/.test(url.pathname)){
+    if(url.pathname==='/'||/^\/waitlist\/?$/.test(url.pathname)||/^\/[gi]\/[\w-]+\/?$/.test(url.pathname)){
       out.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});out.end(html);return
     }
     const path=resolve('public','.'+decodeURIComponent(url.pathname)),type=types[extname(path)]
