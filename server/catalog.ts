@@ -88,6 +88,17 @@ export async function ownerFile(id:string,owner:string){
   if(!a)fail(404,'File unavailable.')
   return a
 }
+// Storage usage for the sidebar's Storage panel, in one query. "Stored" uses the same rule as the sidebar total
+// (finished files plus their previews and posters); "reserved" is uploads still in progress, which the upload
+// limit already counts, so "left" matches what the next upload will be allowed. Each file belongs to one project
+// and galleries only reference files, so nothing is counted twice.
+export async function storageUsage(req:Request){
+  const w=await user(req)
+  const rows=await query("SELECT p.id,p.title,p.client,COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS stored,COALESCE(SUM(CASE WHEN a.state='uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS reserved,COUNT(CASE WHEN a.state<>'uploading' THEN 1 END) AS files FROM projects p LEFT JOIN assets a ON a.project=p.id WHERE p.owner=? GROUP BY p.id,p.title,p.client",[w.id])
+  const projects=rows.map(r=>({id:r.id,title:r.title,client:r.client,bytes:Number(r.stored),files:Number(r.files)}))
+  const used=projects.reduce((n,p)=>n+p.bytes,0),reserved=rows.reduce((n,r)=>n+Number(r.reserved),0),limit=storageLimit()
+  return json({used,reserved,limit,left:limit?Math.max(0,limit-used-reserved):null,projects:projects.filter(p=>p.bytes>0).sort((a,b)=>b.bytes-a.bytes||a.title.localeCompare(b.title)),emptyProjects:projects.filter(p=>!p.bytes).length})
+}
 // Uploads that are still in progress count too, so starting several at once can't pass the limit.
 async function withinStorageLimit(owner:string,adding:number){
   const cap=storageLimit()

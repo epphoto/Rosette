@@ -1908,3 +1908,55 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus,#studio-main:focus{outline:none}
 .storage-meter i{display:block;height:100%;background:var(--brand);border-radius:6px}
 .cal-overdue{display:flex;align-items:center;gap:6px;margin:0 0 4px;font-size:.8rem;font-weight:600;color:var(--danger)}
 .cal-overdue+.cal-list{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+/* Storage usage: the sidebar's usage line opens a right-side panel (full width on phones). */
+.storage-line{justify-self:start;max-width:100%;margin:0 -5px;padding:1px 5px;border:0;border-radius:6px;background:none;font:inherit;text-align:left;cursor:pointer;color:var(--dim)}
+.storage-line small{display:block;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:2px;transition:color 120ms,text-decoration-color 120ms}
+.storage-line:hover{background:var(--hover)}
+.storage-line:hover small{color:var(--ink);text-decoration-color:var(--line-2)}
+.storage-line:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.modal.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(440px,100vw);max-width:none;height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);border-radius:0;padding:24px 26px 32px}
+@media (prefers-reduced-motion:no-preference){
+  .modal.drawer[open]{animation:drawer-in 220ms var(--ease)}
+  @supports (transition-behavior:allow-discrete){
+    .modal.drawer{translate:24px 0;scale:1}
+    .modal.drawer[open]{translate:none;animation:none}
+    @starting-style{.modal.drawer[open]{opacity:0;translate:24px 0;scale:1}}
+  }
+}
+@keyframes drawer-in{from{opacity:0;translate:24px 0}}
+.su{display:grid;gap:18px}
+.su-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--line)}
+.su-stat{display:grid;gap:3px;padding:12px 14px;background:var(--panel);min-width:0}
+.su-stat dt{font-size:.78rem;font-weight:500;color:var(--muted)}
+.su-stat dd{margin:0;font-size:1.2rem;font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.su-stat.near dd,.su-stat.full dd{color:var(--danger)}
+.su-meter{height:10px;border-radius:6px;background:var(--bg-2);overflow:hidden;margin-top:-4px}
+.su-meter i{display:block;height:100%;border-radius:6px;background:var(--brand)}
+.su-meter.near i,.su-meter.full i{background:var(--danger)}
+.su-note{display:flex;align-items:center;gap:7px;margin:-6px 0 0;font-size:.82rem;color:var(--muted)}
+.su-note svg{flex:none}
+.su-warn{margin:-4px 0 0;padding:10px 12px;border:1px solid var(--danger-line);border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:.84rem;font-weight:500;line-height:1.45}
+.su-title{margin:6px 0 -8px;font-size:.95rem}
+.su-list{list-style:none;margin:0 -10px;padding:0;display:grid;gap:2px}
+.su-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:11px 10px;border-radius:10px;color:var(--ink)}
+.su-row:hover{background:var(--bg-2)}
+.su-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.su-name,.su-size{display:grid;gap:2px;min-width:0}
+.su-name b{font-size:.92rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.su-size{text-align:right}
+.su-size b{font-size:.92rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.su-name small,.su-size small{font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.su-bar{grid-column:1/-1;height:4px;border-radius:3px;background:var(--bg-2);overflow:hidden}
+.su-bar i{display:block;height:100%;border-radius:3px;background:var(--ink)}
+.su-empty{display:grid;justify-items:start;gap:10px;padding:18px;border:1px dashed var(--line-2);border-radius:14px;color:var(--dim)}
+.su-empty p{margin:0;display:grid;gap:3px;font-size:.86rem;color:var(--muted);line-height:1.45}
+.su-empty b{color:var(--ink);font-size:.95rem}
+.su .error+.secondary{justify-self:start}
+.su-skel{border-radius:12px;background:linear-gradient(90deg,var(--bg-2),var(--raised),var(--bg-2));background-size:200% 100%}
+.su-skel-top{height:70px}.su-skel-bar{height:10px}.su-skel-row{height:48px}
+@media (prefers-reduced-motion:no-preference){.su-skel{animation:ov-shimmer 1.4s linear infinite}}
+@media (max-width:760px){
+  .modal.drawer{width:100vw;border-left:0;padding:18px 18px 28px}
+  .su-stat{padding:10px 11px}
+  .su-stat dd{font-size:1.05rem}
+}
