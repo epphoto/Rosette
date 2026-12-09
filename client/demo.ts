@@ -21,7 +21,9 @@ function shift(value: any, days: number): any {
 
 function load() {
   return ready ||= fetch('/demo/studio.json').then(r => { if (!r.ok) throw Error(); return r.json() }).then((s: Snapshot) => {
-    const days = Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(s.captured)) / DAY)
+    // The visitor's own calendar day (not UTC), so "today" in the sample is today where they are.
+    const now = new Date(), local = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+    const days = Math.round((local - Date.parse(s.captured)) / DAY)
     for (const [id, kinds] of Object.entries(s.media)) demoMedia[id] = kinds
     return { ...s, responses: shift(s.responses, days) }
   }).catch(() => { ready = null; throw new ApiError(0, 'The sample studio couldn’t load. Check your connection and try again.') })
