@@ -62,6 +62,8 @@ async function run(t:Task){
   finally{t.xhr=undefined;running--;paint();pump()}
 }
 function pump(){const next=tasks.find(t=>t.status==='Queued');if(next&&running<2){void run(next);pump()}}
+// After a folder is renamed, transfers that haven't finished follow it (a resumed upload looks its file up by folder).
+export function renameQueued(project:string,from:string,to:string){for(const t of tasks)if(t.project===project&&t.folder===from&&t.status!=='Complete')t.folder=to}
 export function enqueue(project:string,folder:string,files:File[]){
   for(const file of files){
     const existing=tasks.find(t=>t.project===project&&t.folder===folder&&t.file.name===file.name&&t.file.size===file.size&&t.file.lastModified===file.lastModified)

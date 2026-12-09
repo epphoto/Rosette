@@ -1,6 +1,6 @@
 import { api, busyForm, bytes, confirmDialog, dialog, esc, icon, mediaPath, message, notify, timeText } from './ui.ts'
 import type { Asset, Detail } from './ui.ts'
-import { enqueue, queueHTML } from './uploads.ts'
+import { enqueue, queueHTML, renameQueued } from './uploads.ts'
 const states:Record<string,string>={ready:'Ready',processing:'Preparing preview',failed:'Preview failed',uploading:'Incomplete — reselect to resume'}
 const preferences=new Map<string,string>()
 // Final Deliverables (and the older starter folders) stay; any other folder, "New Folder" included, can be deleted when empty.
@@ -28,10 +28,10 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
       // A folder with files leads with the files: one compact header row (name, count, search, view, upload) and the grid.
       // An empty folder keeps the big drop target, which is the right first step there.
       '<section class="file-content">'+(inFolder.length?
-        '<div class="file-head"><h2>'+esc(folderLabel(folder))+'</h2><span class="subtle">'+plural(inFolder.length,'file')+'</span>'+(inFolder.length>5?'<div class="searchbox file-search">'+icon('search',16)+'<input type="search" value="'+esc(search)+'" placeholder="Find a file…" aria-label="Find a project file"></div>':'')+'<div class="view-switch" role="group" aria-label="View"><button type="button" data-view="grid" aria-pressed="'+(view==='grid')+'">'+icon('grid',15)+'Grid</button><button type="button" data-view="list" aria-pressed="'+(view==='list')+'">'+icon('menu',15)+'List</button></div>'+'<button type="button" class="primary small" data-upload aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',15)+'Upload files</button></div>'+
+        '<div class="file-head"><h2>'+esc(folderLabel(folder))+'<button type="button" class="icon folder-rename" data-renamefolder aria-label="Rename folder" title="Rename folder">'+icon('edit',16)+'</button>'+'</h2><span class="subtle">'+plural(inFolder.length,'file')+'</span>'+(inFolder.length>5?'<div class="searchbox file-search">'+icon('search',16)+'<input type="search" value="'+esc(search)+'" placeholder="Find a file…" aria-label="Find a project file"></div>':'')+'<div class="view-switch" role="group" aria-label="View"><button type="button" data-view="grid" aria-pressed="'+(view==='grid')+'">'+icon('grid',15)+'Grid</button><button type="button" data-view="list" aria-pressed="'+(view==='list')+'">'+icon('menu',15)+'List</button></div>'+'<button type="button" class="primary small" data-upload aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',15)+'Upload files</button></div>'+
         '<input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div><div class="select-bar" data-select-bar></div>'+
         '<div class="file-drop-hint" aria-hidden="true">'+icon('upload',26)+'<b>Drop to upload to '+esc(folderLabel(folder))+'</b><small>Private · Resumes if interrupted</small></div>'
-      :'<div class="section-title"><h2>'+esc(folderLabel(folder))+'</h2><span class="subtle">'+plural(inFolder.length,'file')+(!inFolder.length&&p.folders.length>1&&!DEFAULTS.includes(folder)?' · <button class="inline-link" data-delfolder>Delete this empty folder</button>':'')+'</span></div>'+'<div class="dropzone" tabindex="0" role="button" aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',26)+'<b>Drop files here, or <u>browse</u></b><small>Uploading to <strong>'+esc(folderLabel(folder))+'</strong> · Private · Resumes if interrupted</small></div><input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div>')+
+      :'<div class="section-title"><h2>'+esc(folderLabel(folder))+'<button type="button" class="icon folder-rename" data-renamefolder aria-label="Rename folder" title="Rename folder">'+icon('edit',16)+'</button>'+'</h2><span class="subtle">'+plural(inFolder.length,'file')+(!inFolder.length&&p.folders.length>1&&!DEFAULTS.includes(folder)?' · <button class="inline-link" data-delfolder>Delete this empty folder</button>':'')+'</span></div>'+'<div class="dropzone" tabindex="0" role="button" aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',26)+'<b>Drop files here, or <u>browse</u></b><small>Uploading to <strong>'+esc(folderLabel(folder))+'</strong> · Private · Resumes if interrupted</small></div><input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div>')+
       '<div id="files"></div></section></div>'
     const check=(f:Asset)=>f.state==='uploading'?'':'<input type="checkbox" class="file-check" data-sel="'+esc(f.id)+'" aria-label="Select '+esc(f.name)+'" '+(selected.has(f.id)?'checked':'')+'>'
     function rows(){
@@ -108,6 +108,17 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
         const d=dialog('Create folder','<form class="form"><label>Folder name<input name="name" required maxlength="80" autofocus></label><div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary">Create folder</button></div></form>'),f=d.querySelector('form')!
         f.querySelector('[data-cancel]')!.addEventListener('click',()=>d.close())
         busyForm(f,async()=>{const name=String(new FormData(f).get('name')).trim();await api('projects/'+p.id+'/folder','POST',{name});preferences.set(p.id,name);d.close();refresh()})
+      }
+      if(el.hasAttribute('data-renamefolder')){
+        const from=folder,d=dialog('Rename folder','<form class="form"><label>Folder name<input name="name" required maxlength="80" autofocus value="'+esc(folderLabel(from))+'"></label><div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button type="submit" class="primary">Rename</button></div></form>'),f=d.querySelector('form')!
+        f.querySelector('[data-cancel]')!.addEventListener('click',()=>d.close())
+        f.querySelector<HTMLInputElement>('input')!.select()
+        busyForm(f,async()=>{
+          const to=String(new FormData(f).get('name')).trim()
+          if(!to||to===folderLabel(from)){d.close();return}
+          await api('projects/'+p.id+'/folder-rename','POST',{name:from,to})
+          renameQueued(p.id,from,to);preferences.set(p.id,to);d.close();notify('Folder renamed');refresh()
+        })
       }
       if(el.hasAttribute('data-delfolder')){
         if(!await confirmDialog('Delete the “'+folder+'” folder?','The folder is empty, so no files are affected.','Delete folder',true))return

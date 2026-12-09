@@ -242,6 +242,17 @@ export async function editorial(p:Row,action:string,b:Row){
     if(folders.length>=75||folders.includes(name))fail(409,'Choose a unique folder name.')
     folders.push(name)
     if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
+  }else if(action==='folder-rename'){
+    // Renames in place (same position in the list) and moves the folder's files with it, as one change.
+    const name=str(b.name,80,'folder name'),to=str(String(b.to??'').trim(),80,'new folder name'),folders:string[]=JSON.parse(p.folders)
+    if(!folders.includes(name))fail(404,'Folder unavailable.')
+    if(to!==name){
+      if(folders.includes(to))fail(409,'Another folder already has that name.')
+      await transaction(async q=>{
+        if(!(await q('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders.map(f=>f===name?to:f)),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
+        await q('UPDATE assets SET folder=? WHERE project=? AND folder=?',[to,p.id,name])
+      })
+    }
   }else if(action==='folder-delete'){
     const name=str(b.name,80,'folder name'),folders:string[]=JSON.parse(p.folders)
     if(!folders.includes(name))fail(404,'Folder unavailable.')

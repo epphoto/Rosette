@@ -2374,3 +2374,6 @@ html[data-theme=dark] .home-sky{background:var(--bg)}
 .wl-sky .wl-signup{margin-top:clamp(18px,2.6vh,26px)}
 .wl-sky .sky-demo{margin-top:clamp(16px,2vh,24px)}
 .wl-form[hidden]{display:none}
+/* Rename sits beside the folder's name, quiet until hovered or focused. */
+.folder-rename{display:inline-grid;place-items:center;width:32px;height:32px;margin-left:6px;vertical-align:middle;border-radius:8px;color:var(--muted);background:transparent;border:0}
+.folder-rename:hover,.folder-rename:focus-visible{color:var(--ink);background:var(--hover)}
