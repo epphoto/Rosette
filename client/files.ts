@@ -16,7 +16,8 @@ let view:'grid'|'list'='grid'
 const meta=(f:Asset)=>[f.duration?timeText(f.duration):'',[shape(f),dims(f)].filter(Boolean).join(' '),bytes(f.bytes),states[f.state]||esc(f.state)].filter(Boolean).join(' · ')
 export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
   // New projects start where a shoot starts: the first folder (Raw Footage), not Final Deliverables.
-  let folder=preferences.get(p.id)||p.folders[0]
+  // A returning creator lands on their files: the folder they last chose, else the first one with files in it.
+  let folder=preferences.get(p.id)||p.folders.find(f=>p.files.some(x=>x.folder===f))||p.folders[0]
   if(!p.folders.includes(folder))folder=p.folders[0]
   let search=''
   const selected=new Set<string>()
@@ -24,9 +25,14 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
     const inFolder=p.files.filter(f=>f.folder===folder)
     root.innerHTML='<div class="file-layout"><aside class="folders"><div class="linehead"><b>Folders</b><button class="icon" data-newfolder aria-label="Create folder">'+icon('plus',16)+'</button></div>'+
       p.folders.map(s=>'<button data-folder="'+esc(s)+'" class="'+(s===folder?'selected':'')+'" '+(s===folder?'aria-current="true"':'')+'>'+icon('folder',17)+'<span>'+esc(folderLabel(s))+'</span><small>'+p.files.filter(f=>f.folder===s).length+'</small></button>').join('')+'</aside>'+
-      '<section class="file-content"><div class="section-title"><h2>'+esc(folderLabel(folder))+'</h2><span class="subtle">'+plural(inFolder.length,'file')+(!inFolder.length&&p.folders.length>1&&!DEFAULTS.includes(folder)?' · <button class="inline-link" data-delfolder>Delete this empty folder</button>':'')+'</span></div>'+
-      '<div class="dropzone" tabindex="0" role="button" aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',26)+'<b>Drop files here, or <u>browse</u></b><small>Uploading to <strong>'+esc(folderLabel(folder))+'</strong> · Private · Resumes if interrupted</small></div><input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div>'+
-      (inFolder.length?'<div class="file-toolbar">'+(inFolder.length>5?'<div class="searchbox file-search">'+icon('search',16)+'<input type="search" value="'+esc(search)+'" placeholder="Find a file…" aria-label="Find a project file"></div>':'')+'<div class="view-switch" role="group" aria-label="View"><button type="button" data-view="grid" aria-pressed="'+(view==='grid')+'">'+icon('grid',15)+'Grid</button><button type="button" data-view="list" aria-pressed="'+(view==='list')+'">'+icon('menu',15)+'List</button></div></div><div class="select-bar" data-select-bar></div>':'')+'<div id="files"></div></section></div>'
+      // A folder with files leads with the files: one compact header row (name, count, search, view, upload) and the grid.
+      // An empty folder keeps the big drop target, which is the right first step there.
+      '<section class="file-content">'+(inFolder.length?
+        '<div class="file-head"><h2>'+esc(folderLabel(folder))+'</h2><span class="subtle">'+plural(inFolder.length,'file')+'</span>'+(inFolder.length>5?'<div class="searchbox file-search">'+icon('search',16)+'<input type="search" value="'+esc(search)+'" placeholder="Find a file…" aria-label="Find a project file"></div>':'')+'<div class="view-switch" role="group" aria-label="View"><button type="button" data-view="grid" aria-pressed="'+(view==='grid')+'">'+icon('grid',15)+'Grid</button><button type="button" data-view="list" aria-pressed="'+(view==='list')+'">'+icon('menu',15)+'List</button></div>'+'<button type="button" class="primary small" data-upload aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',15)+'Upload files</button></div>'+
+        '<input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div><div class="select-bar" data-select-bar></div>'+
+        '<div class="file-drop-hint" aria-hidden="true">'+icon('upload',26)+'<b>Drop to upload to '+esc(folderLabel(folder))+'</b><small>Private · Resumes if interrupted</small></div>'
+      :'<div class="section-title"><h2>'+esc(folderLabel(folder))+'</h2><span class="subtle">'+plural(inFolder.length,'file')+(!inFolder.length&&p.folders.length>1&&!DEFAULTS.includes(folder)?' · <button class="inline-link" data-delfolder>Delete this empty folder</button>':'')+'</span></div>'+'<div class="dropzone" tabindex="0" role="button" aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',26)+'<b>Drop files here, or <u>browse</u></b><small>Uploading to <strong>'+esc(folderLabel(folder))+'</strong> · Private · Resumes if interrupted</small></div><input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div>')+
+      '<div id="files"></div></section></div>'
     const check=(f:Asset)=>f.state==='uploading'?'':'<input type="checkbox" class="file-check" data-sel="'+esc(f.id)+'" aria-label="Select '+esc(f.name)+'" '+(selected.has(f.id)?'checked':'')+'>'
     function rows(){
       const matches=inFolder.filter(f=>f.name.toLowerCase().includes(search.toLowerCase()))
@@ -47,11 +53,18 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
     }
     rows();const s=root.querySelector<HTMLInputElement>('.file-search input');if(s)s.oninput=e=>{search=(e.target as HTMLInputElement).value;rows()}
     root.querySelector('#files')!.addEventListener('change',e=>{const c=(e.target as Element).closest<HTMLInputElement>('[data-sel]');if(!c)return;if(c.checked)selected.add(c.dataset.sel!);else selected.delete(c.dataset.sel!);c.closest('.file-card')?.classList.toggle('is-selected',c.checked);bar()})
-    const input=root.querySelector<HTMLInputElement>('#uploads')!,drop=root.querySelector<HTMLElement>('.dropzone')!
-    drop.onclick=()=>input.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click()}}
+    const input=root.querySelector<HTMLInputElement>('#uploads')!,drop=root.querySelector<HTMLElement>('.dropzone'),content=root.querySelector<HTMLElement>('.file-content')!
+    if(drop){drop.onclick=()=>input.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click()}}}
+    root.querySelector('[data-upload]')?.addEventListener('click',()=>input.click())
     input.onchange=()=>{enqueue(p.id,folder,Array.from(input.files||[]));input.value=''}
-    drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over')
-    drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');enqueue(p.id,folder,Array.from(e.dataTransfer?.files||[]))}
+    // Files dragged anywhere over the folder: the whole area becomes the drop target and names the destination.
+    let depth=0
+    const carriesFiles=(e:DragEvent)=>!!e.dataTransfer&&Array.from(e.dataTransfer.types).includes('Files')
+    const settle=()=>{depth=0;content.classList.remove('dragging');drop?.classList.remove('over')}
+    content.ondragenter=e=>{if(!carriesFiles(e))return;depth++;content.classList.add('dragging');drop?.classList.add('over')}
+    content.ondragover=e=>{if(carriesFiles(e))e.preventDefault()}
+    content.ondragleave=()=>{if(--depth<=0)settle()}
+    content.ondrop=e=>{if(!carriesFiles(e))return;e.preventDefault();settle();enqueue(p.id,folder,Array.from(e.dataTransfer?.files||[]))}
   }
   // Several files to another folder, one request each; a file already in that folder (same upload) is reported, not lost.
   function bulkMove(){

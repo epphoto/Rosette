@@ -13,6 +13,8 @@ const config: NextConfig = {
     return [
       { source: '/:path((?!waitlist$).*)', headers: [...base, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
       { source: '/waitlist', headers: base },
+      // The sample studio is shown inside the homepage, so this site (and only this site) may frame it.
+      { source: '/demo', headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }, { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }] },
     ]
   }
 }

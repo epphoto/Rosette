@@ -1,24 +1,22 @@
-import { api, bytes, dateText, dialog, esc, icon, initials, mediaPath, message, notify, timeText } from './ui.ts'
+import { DEMO, api, bytes, dateText, dialog, esc, icon, initials, mediaPath, message, notify, timeText } from './ui.ts'
 import type { Asset, Gallery } from './ui.ts'
 import { galleryIntro } from './motion.ts'
+import { kindOf } from './versions.ts'
+
+// The collection is named for what it holds: "Photos" for a photo delivery, "Videos" for film, a general name for a mix.
+export function collectionLabel(files:{mime:string,name:string}[]){
+  const kinds=new Set(files.map(f=>kindOf(f.mime||'',f.name||'')))
+  if(kinds.size===1&&kinds.has('photo'))return 'Photos'
+  if(kinds.size===1&&kinds.has('video'))return 'Videos'
+  if(kinds.size===2&&kinds.has('photo')&&kinds.has('video'))return 'Photos & videos'
+  return 'Gallery files'
+}
 // Photos open as photos: no play button, and labelled by what they are.
 const isImage=(f:Asset)=>f.mime.startsWith('image/')||/\.(png|webp|jpe?g|heic|avif)$/i.test(f.name)
-const sampleFiles=[
-  {id:'film',name:'Pacific Coast Run.mp4',bytes:0,mime:'video/mp4',width:1280,height:720,duration:6},
-  {id:'vertical',name:'Coastline — Vertical Cut.mp4',bytes:0,mime:'video/mp4',width:720,height:1280,duration:5},
-  // A short photo set, so photographers see their kind of delivery too.
-  {id:'photo-coast',name:'Big Sur — 001.jpg',bytes:0,mime:'image/jpeg',width:1125,height:1500,duration:0},
-  {id:'photo-road',name:'Big Sur — 014.jpg',bytes:0,mime:'image/jpeg',width:1280,height:720,duration:0},
-  {id:'photo-cliffs',name:'Big Sur — 027.jpg',bytes:0,mime:'image/jpeg',width:720,height:1280,duration:0}
-].map(a=>({...a,state:'ready',poster:true,preview:true,folder:''}))
-// The sample gallery at /g/sample is off until there are real photos for it. Turn this back on and restore
-// the links (home page, sign-in panel, empty studio) when it returns.
-const SAMPLE_GALLERY=false
-const sample={title:'Pacific Coast Run',date:'',cover:'/coast.jpg',workspace:{name:'Westward Studio',logo:'',accent:'#9a5b13',id:'',email:''},downloads:true,
-  message:'Thank you for a beautiful day on the coast. Your film, the vertical cut and the photo set are ready to watch and download.',featured:'film',sections:[{name:'Highlight Film',items:['film']},{name:'Social Clips',items:['vertical']},{name:'Photo Set',items:['photo-coast','photo-road','photo-cliffs']}],files:sampleFiles}
 export async function galleryView(root:HTMLElement,token:string,project=''){
-  const demo=SAMPLE_GALLERY&&token==='sample',g:Gallery=demo?sample:await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))
-  const url=(f:Asset,kind:string)=>demo?'/sample/'+f.id+(kind==='poster'||f.mime.startsWith('image/')?'.jpg':'.mp4'):mediaPath(f.id,kind,project?'':token)
+  // The sample galleries (/g/sample…) come from the sample studio's snapshot: see demo.ts.
+  const demo=DEMO&&!project,g:Gallery=await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))
+  const url=(f:Asset,kind:string)=>mediaPath(f.id,kind,project?'':token)
   const get=(id:string)=>g.files.find(a=>a.id===id)
   const feature=get(g.featured)
   // The banner: a photo the creator picked from this gallery, else the cover uploaded with the project.
@@ -42,16 +40,16 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   const total=g.files.reduce((n,f)=>n+(f.bytes||0),0)
   const downloadAll=()=>g.downloads&&g.files.length>1?'<span class="download-all">'+(loved.size?'<a class="secondary" data-zip="loved" href="'+(live?esc(zipHref(true)):'#')+'" download>'+icon('heart',16)+'Download loved ('+loved.size+')</a>':'')+'<a class="primary" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download>'+icon('download',16)+'Download all'+(total?'<small>'+bytes(total)+'</small>':'')+'</a></span>':''
   const download=(f:Asset,compact=false)=>g.downloads?'<a class="'+(compact?'download-small':'secondary')+'" href="'+esc(url(f,'original'))+'" download="'+esc(f.name)+'" '+(compact?'aria-label="Download original '+esc(f.name)+'"':'')+'>'+icon('download',17)+(compact?'':'Download original')+'</a>':''
-  root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?(g.pending?'Draft preview · not live yet. Your client’s link still opens the last published version ('+g.liveCount+' '+(g.liveCount===1?'item':'items')+').':g.published?'Client view · matches the live gallery':'Draft preview · only you can see this'):'Sample client gallery')+'</span>'+(project?'<a href="/#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/">Rosette home</a><a href="/#signup">Create your workspace</a></span>')+'</div>':'')+
+  root.innerHTML='<div class="client-gallery" style="--accent:'+esc(g.workspace.accent)+'">'+((project||demo)?'<div class="preview-strip"><span>'+icon('eye',15)+(project?(g.pending?'Draft preview · not live yet. Your client’s link still opens the last published version ('+g.liveCount+' '+(g.liveCount===1?'item':'items')+').':g.published?'Client view · matches the live gallery':'Draft preview · only you can see this'):'Sample client gallery')+'</span>'+(project?'<a href="'+(DEMO?'/demo':'/')+'#project/'+project+'/gallery">Back to builder</a>':'<span class="strip-links"><a href="/demo">Sample studio</a><a href="/" target="_top">Rosette home</a><a href="/#signup" target="_top">Create your workspace</a></span>')+'</div>':'')+
     // The cover runs edge to edge with square corners; the title sits in a slim bar beneath it, with the quick actions.
     (cover?'<section class="gallery-cover"><img alt="" src="'+esc(cover)+'"'+(coverAsset&&g.coverFocus?' style="object-position:'+Number(g.coverFocus.x)+'% '+Number(g.coverFocus.y)+'%"':'')+'></section>':'')+
     '<header class="gallery-bar'+(cover?'':' no-cover')+'"><div class="gallery-bar-title">'+(g.workspace.logo?'<img src="'+esc(g.workspace.logo)+'" alt="'+esc(g.workspace.name)+'">':'')+'<div><h1>'+esc(g.title)+'</h1><span>'+esc(g.workspace.name)+'</span></div></div>'+
     '<span class="gallery-bar-date">'+(g.date?dateText(g.date):'')+(g.expires?'<small>Available until '+dateText(g.expires)+'</small>':'')+'</span>'+
     '<nav class="gallery-bar-actions" aria-label="Gallery actions"><button type="button" class="bar-icon" data-bar="loved" aria-label="Show loved photos" title="Loved photos">'+icon('heart',20)+'</button>'+(g.downloads&&g.files.length>1?'<a class="bar-icon" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download aria-label="Download all" title="Download all">'+icon('download',20)+'</a>':'')+'<button type="button" class="bar-icon" data-bar="share" aria-label="Share this gallery" title="Share">'+icon('external',20)+'</button><button type="button" class="bar-icon gallery-index-link" aria-label="Browse files" title="Browse files">'+icon('grid',20)+'</button></nav></header><main class="gallery-main">'+
     (g.message?'<p class="welcome">'+esc(g.message)+'</p>':'')+(feature?'<section class="featured"><div class="section-title"><h2>Featured film</h2>'+download(feature)+'</div><div class="feature-frame '+(feature.height>feature.width?'portrait':'')+'">'+player(feature)+'</div><p>'+esc(feature.name)+'</p></section>':'')+
-    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+closing+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>Gallery files</h2><span class="subtle">'+g.files.length+' '+(g.files.length===1?'item':'items')+'</span><span data-download-all>'+downloadAll()+'</span></div>'+'<div class="gallery-tools"'+(many||filled.length>1||loved.size?'':' hidden')+'>'+(filled.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+filled.map(({s,i})=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+'<button type="button" class="loved-filter" data-loved aria-pressed="false"'+(loved.size?'':' hidden')+'>'+icon('heart',15)+'<span>Loved</span><b>'+loved.size+'</b></button>'+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div><div id="gallery-files"></div></section>'+
+    (g.files.some(f=>f.state==='processing')?'<div class="notice">Some previews are processing. <button class="plain" data-refresh>Refresh previews</button></div>':'')+closing+'<section class="gallery-files" id="gallery-index"><div class="section-title"><h2>'+collectionLabel(g.files)+' <span class="count">· '+g.files.length+'</span></h2><span class="subtle" hidden></span><span data-download-all>'+downloadAll()+'</span></div>'+'<div class="gallery-tools"'+(many||filled.length>1||loved.size?'':' hidden')+'>'+(filled.length>1?'<div class="section-pills" role="group" aria-label="Show a section"><button type="button" data-section="" aria-pressed="true">All</button>'+filled.map(({s,i})=>'<button type="button" data-section="'+i+'" aria-pressed="false">'+esc(s.name)+'</button>').join('')+'</div>':'')+'<button type="button" class="loved-filter" data-loved aria-pressed="false"'+(loved.size?'':' hidden')+'>'+icon('heart',15)+'<span>Loved</span><b>'+loved.size+'</b></button>'+(many?'<div class="searchbox">'+icon('search')+'<input id="clipsearch" aria-label="Find a file" placeholder="Find a file…"></div>':'')+'</div><div id="gallery-files"></div></section>'+
     // The one-tap reply: a reaction sends straight away; words and a name are optional, after.
-    (demo?'':'<section class="client-note" aria-labelledby="note-title"><h2 id="note-title">Send '+esc(studio)+' a note</h2><p>Tap a reaction, or write a request below. They’ll see it right away.</p><div class="note-reactions" role="group" aria-label="Pick a reaction">'+[['love','Love them'],['wow','Wow'],['thanks','Thank you!'],['share','Can’t wait to share these']].map(([k,l])=>'<button type="button" class="note-reaction" data-reaction="'+k+'">'+esc(l)+'</button>').join('')+'</div><div class="note-after" hidden></div>'+
+    (demo?'':'<section class="client-note" aria-labelledby="note-title"><h2 id="note-title">Send '+esc(studio)+' a note</h2><p>Write a question or request, or tap a quick reaction. They’ll see it right away.</p><p class="note-or">Or send a quick reaction</p><div class="note-reactions" role="group" aria-label="Pick a reaction">'+[['love','Love them'],['wow','Wow'],['thanks','Thank you!'],['share','Can’t wait to share these']].map(([k,l])=>'<button type="button" class="note-reaction" data-reaction="'+k+'">'+esc(l)+'</button>').join('')+'</div><div class="note-after" hidden></div>'+
       // A written note needs no reaction first: questions and change requests start here.
       '<form class="note-write"><label for="note-text">Write a note</label><textarea id="note-text" name="message" rows="3" maxlength="1000" required placeholder="e.g. Could you send the horizontal version of the second photo?"></textarea><div class="note-write-row"><label><span class="lbl">Your name <i>(optional)</i></span><input name="name" maxlength="80" autocomplete="name"></label><button class="primary" type="submit">'+icon('mail',16)+'Send note</button></div><p class="note-write-status" role="status"></p></form></section>')+'</main>'+(demo?'<section class="sample-end"><h2>Deliver your own work like this.</h2><p>This sample gallery was built with Rosette.</p><div class="home-actions"><a class="primary big" href="/#signup">Create your workspace</a><a class="secondary big" href="/">Back to the homepage</a></div><p class="free-line">Free to start · No card needed</p></section>':'')+'<footer class="gallery-foot">Delivered by '+esc(g.workspace.name)+'</footer></div>'
   root.querySelector('.gallery-index-link')?.addEventListener('click',()=>{
@@ -87,37 +85,55 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   // Rows that read left to right in the photographer's saved order: each row is filled with whole frames at their own
   // shape and scaled to the page width, so nothing is cropped and the visual, keyboard and viewer orders all agree.
   // (A column masonry put the third photo under the first, so the page read in a different order from the builder.)
-  const target=(w:number)=>w>=860?320:w>=520?240:200
-  function rows(files:Asset[],width:number){
-    const out:{files:Asset[],full:boolean}[]=[],h=target(width),gap=10
+  // Row height follows the size of the delivery: one or two finished frames are shown large and centred, a big set
+  // packs into denser rows. Heights are capped by the window so a tall portrait never runs off the screen.
+  const target=(w:number,n:number)=>{
+    const vh=innerHeight||800
+    if(w>=860)return n<=1?Math.min(vh*.8,760):n<=3?Math.min(vh*.72,560):n<=6?Math.min(vh*.62,420):320
+    if(w>=520)return n<=3?Math.min(vh*.6,380):240
+    return n<=1?Math.min(vh*.7,520):200
+  }
+  const gapOf=()=>innerWidth<=620?6:Math.min(14,Math.max(8,innerWidth*.01))
+  function rows(files:Asset[],width:number,h:number){
+    // A short row may grow past the target to fill the width, but a small set stays near its (already large) height.
+    const out:{files:Asset[],full:boolean}[]=[],gap=gapOf(),stretch=files.length<=6&&width>=520?1.15:1.6
     let row:Asset[]=[],sum=0
     const fit=(n:number,total:number)=>(width-gap*(n-1))/total
     for(const f of files){
       const r=(f.width||4)/(f.height||3)
       // Break where the row height stays closest to the target: before this photo if adding it would shrink the row more.
-      if(row.length&&fit(row.length+1,sum+r)<h&&Math.abs(Math.log(fit(row.length,sum)/h))<Math.abs(Math.log(fit(row.length+1,sum+r)/h))&&fit(row.length,sum)<=h*1.6){out.push({files:row,full:true});row=[];sum=0}
+      if(row.length&&fit(row.length+1,sum+r)<h&&Math.abs(Math.log(fit(row.length,sum)/h))<Math.abs(Math.log(fit(row.length+1,sum+r)/h))&&fit(row.length,sum)<=h*stretch){out.push({files:row,full:true});row=[];sum=0}
       row.push(f);sum+=r
       if(fit(row.length,sum)<=h){out.push({files:row,full:true});row=[];sum=0}
     }
     // A short last row fills the width too when that keeps it near the others' height; otherwise it keeps theirs.
-    if(row.length)out.push({files:row,full:(width-gap*(row.length-1))/sum<=h*1.6})
+    if(row.length)out.push({files:row,full:(width-gap*(row.length-1))/sum<=h*stretch})
     return out
   }
   let shown=0
   new ResizeObserver(()=>{if(Math.abs(list.clientWidth-shown)>24)render()}).observe(list)
+  const section=root.querySelector<HTMLElement>('.gallery-files')!
   // The viewer walks through what's on screen, in the same order.
   let order:string[]=[]
   function render(){
     shown=list.clientWidth;order=[]
-    const term=(search?.value||'').toLowerCase()
-    list.innerHTML=g.sections.map((s,i)=>{
-      if(only!==''&&Number(only)!==i)return ''
-      const files=s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term)&&(!lovedOnly||loved.has(f.id)))
+    const term=(search?.value||'').toLowerCase(),width=shown,gap=gapOf()
+    const groups=g.sections.map((s,i)=>({s,i,files:(only!==''&&Number(only)!==i)?[]:s.items.map(get).filter((f):f is Asset=>!!f&&f.name.toLowerCase().includes(term)&&(!lovedOnly||loved.has(f.id)))}))
+    const n=groups.reduce((t,x)=>t+x.files.length,0),h=target(width,n)
+    // A small delivery whose sections each fit on one row is centred, and its heading and Download all line up with it.
+    let widest=0,compact=n>0&&n<=6
+    const html=groups.map(({s,files})=>{
       order.push(...files.map(f=>f.id))
-      const h=target(shown||list.clientWidth)
-      const row=(r:{files:Asset[],full:boolean})=>'<div class="mrow'+(r.full?'':' last')+'">'+r.files.map(f=>tile(f).replace('<figure class="tile','<figure style="'+(r.full?'flex:'+((f.width||4)/(f.height||3)).toFixed(4)+' 1 0':'flex:none;width:'+Math.round(h*(f.width||4)/(f.height||3))+'px;max-width:100%')+'" class="tile')).join('')+'</div>'
-      return files.length?'<div class="client-section">'+(filled.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry rows">'+rows(files,shown||list.clientWidth).map(row).join('')+'</div></div>':''
-    }).join('')||'<p class="quiet">'+(lovedOnly?'No loved photos yet. Tap the heart on the ones you like.':'No matching files.')+'</p>'
+      if(!files.length)return ''
+      const laid=rows(files,width,h)
+      if(laid.length>1||laid[0].full)compact=false
+      else widest=Math.max(widest,laid[0].files.reduce((t,f)=>t+Math.min(width,h*(f.width||4)/(f.height||3)),0)+gap*(laid[0].files.length-1))
+      const row=(r:{files:Asset[],full:boolean})=>'<div class="mrow'+(r.full?'':' last')+'">'+r.files.map(f=>tile(f).replace('<figure class="tile','<figure style="'+(r.full?'flex:'+(100*(f.width||4)/(f.height||3)).toFixed(2)+' 1 0':'flex:none;width:'+Math.round(h*(f.width||4)/(f.height||3))+'px;max-width:100%')+'" class="tile')).join('')+'</div>'
+      return '<div class="client-section">'+(filled.length>1?'<h3>'+esc(s.name)+'</h3>':'')+'<div class="masonry rows">'+laid.map(row).join('')+'</div></div>'
+    }).join('')
+    section.classList.toggle('compact',compact&&widest>0)
+    section.style.setProperty('--collection',compact&&widest>0?Math.ceil(Math.min(width,widest))+'px':'100%')
+    list.innerHTML=html||'<p class="quiet">'+(lovedOnly?'No loved photos yet. Tap the heart on the ones you like.':'No matching files.')+'</p>'
   }
   if(search)search.oninput=render
   pills?.addEventListener('click',e=>{const b=(e.target as Element).closest<HTMLButtonElement>('[data-section]');if(!b)return;only=b.dataset.section!;pills.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render()})

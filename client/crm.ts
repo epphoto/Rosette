@@ -1,6 +1,7 @@
 // CRM screens: overview (follow-ups first), pipeline, job detail, clients and client detail.
 // All data comes from /api/crm, which scopes every read and write to the signed-in workspace.
 import { api, ApiError, busyForm, confirmDialog, copyLink, dateText, dialog, esc, fieldError, icon, initials, message, notify } from './ui.ts'
+import { dateState } from './booking.ts'
 import { projectForm, setCrumbs } from './studio.ts'
 
 type Money = { currency: string, cents: number, count: number }
@@ -171,9 +172,10 @@ function wireEstimates(scope: ParentNode, jobs: Job[], refresh: () => void) {
 }
 
 // ---------- pipeline ----------
+const shortDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 function jobCard(j: Job, withStage = true) {
   return '<article class="job-card stage-' + j.stage + '"><a class="job-link" href="#crm/job/' + esc(j.id) + '"><b>' + esc(j.title) + '</b><span>' + esc(j.clientName) + '</span></a>' +
-    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : j.stage === 'lost' ? '<span class="subtle">No estimate</span>' : '<button type="button" class="add-estimate" data-estimate="' + esc(j.id) + '">' + icon('plus', 13) + 'Add estimate</button>') + (j.shootDate ? '<span>' + icon('film', 13) + dateText(j.shootDate) + '</span>' : '') + (j.source ? '<span class="job-source" title="Lead source">' + esc(j.source) + '</span>' : '') + '</div>' +
+    '<div class="job-meta">' + (j.value ? '<span class="money">' + esc(money(j.value, j.currency)) + '</span>' : j.stage === 'lost' ? '<span class="subtle">No estimate</span>' : '<button type="button" class="add-estimate" data-estimate="' + esc(j.id) + '">' + icon('plus', 13) + 'Add estimate</button>') + (() => { const st = dateState(j.stage, j.shootDate); return st === 'none' ? (j.shootDate ? '<span>' + icon('calendar', 13) + dateText(j.shootDate) + '</span>' : '') : '<span class="job-date ' + st + '">' + icon('calendar', 13) + (st === 'confirmed' ? 'Shoot ' : 'Requested ') + shortDate(j.shootDate) + '</span>' })() + (j.source ? '<span class="job-source" title="Lead source">' + esc(j.source) + '</span>' : '') + '</div>' +
     (j.next ? '<div class="job-next ' + dueClass(j.next.due) + '">' + icon('calendar', 13) + '<span>' + esc(dueLabel(j.next.due)) + ' · ' + esc(j.next.action) + '</span></div>' : '') +
     (j.project ? '<a class="job-project" href="#project/' + esc(j.project) + '/gallery">' + icon('layers', 13) + 'Project & gallery</a>' : '') + (withStage ? '<label class="stage-menu"><span class="sr-only">Stage for ' + esc(j.title) + '</span><select data-stage="' + esc(j.id) + '" data-current="' + j.stage + '">' + stageOptions(j.stage) + '</select></label>' : '<span class="status">' + stageName(j.stage) + '</span>') + '</article>'
 }
@@ -188,7 +190,7 @@ async function pipelineView(root: HTMLElement, refresh: () => void) {
   body.innerHTML = '<div class="board" role="list">' + STAGES.map(([s, label]) => {
     const list = opportunities.filter(j => j.stage === s), totals = new Map<string, number>()
     list.forEach(j => totals.set(j.currency, (totals.get(j.currency) || 0) + j.value))
-    return '<section class="stage-col" role="listitem" aria-label="' + label + '"><header><h2>' + label + '</h2><span class="subtle">' + list.length + ([...totals].some(([, v]) => v) ? ' · ' + [...totals].filter(([, v]) => v).map(([c, v]) => money(v, c)).join(' + ') : '') + '</span></header>' +
+    return '<section class="stage-col' + (list.length ? '' : ' is-empty') + '" role="listitem" aria-label="' + label + '"><header><h2>' + label + '</h2><span class="subtle">' + list.length + ([...totals].some(([, v]) => v) ? ' · ' + [...totals].filter(([, v]) => v).map(([c, v]) => money(v, c)).join(' + ') : '') + '</span></header>' +
       (list.length ? list.map(j => jobCard(j)).join('') : '<p class="col-empty">No jobs</p>') + '</section>'
   }).join('') + '</div>'
   wireEstimates(body, opportunities, refresh)
@@ -335,9 +337,10 @@ function projectCard(p: LinkedProject) {
 // A new inquiry opens on what the prospect asked for and how to answer it: their message, who they are, the date they
 // asked about and where they found the studio, with Reply by email beside it. History and booking follow. Opening an
 // email app proves nothing was sent, so replying is logged by the creator, and the follow-up is completed separately.
-function inquiryPanel(j: Job, contact: Contact | undefined, studio: string) {
+function inquiryPanel(j: Job, contact: Contact | undefined, studio: string, task?: Followup) {
   const first = (contact?.name || '').split(' ')[0]
-  const asked = j.inquiryDate || (j.stage === 'new' || j.stage === 'conversation' ? j.shootDate : '')
+  // The same date the Pipeline card and Calendar show: the job's date, requested until the job is booked.
+  const asked = dateState(j.stage, j.shootDate) === 'requested' ? j.shootDate : (j.stage === 'booked' ? '' : j.inquiryDate)
   const quote = j.inquiry ? '\n\n---\nYou wrote:\n' + j.inquiry.split('\n').map(l => '> ' + l).join('\n') : ''
   const mail = contact?.email ? 'mailto:' + encodeURIComponent(contact.email) + '?subject=' + encodeURIComponent('Re: your inquiry' + (j.service ? ' about ' + j.service.toLowerCase() : '') + (studio ? ' · ' + studio : '')) + '&body=' + encodeURIComponent('Hi' + (first ? ' ' + first : '') + ',\n\nThanks for reaching out' + (asked ? ' about ' + dateText(asked) : '') + '.\n\n' + quote) : ''
   const received = new Date(j.created).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -346,8 +349,8 @@ function inquiryPanel(j: Job, contact: Contact | undefined, studio: string) {
     '<dl class="inquiry-facts"><div><dt>Contact</dt><dd>' + (contact ? esc(contact.name) + (contact.email ? ' · <a href="mailto:' + esc(contact.email) + '">' + esc(contact.email) + '</a>' : '') + (contact.phone ? ' · <a href="tel:' + esc(contact.phone) + '">' + esc(contact.phone) + '</a>' : '') : '<span class="subtle">No contact</span>') + '</dd></div>' +
     '<div><dt>' + (j.stage === 'booked' ? 'Shoot date' : 'Requested date') + '</dt><dd>' + (j.stage === 'booked' && j.shootDate ? esc(dateText(j.shootDate)) + ' <span class="date-tag confirmed">Confirmed</span>' : asked ? esc(dateText(asked)) + ' <span class="date-tag requested">Requested, not confirmed</span>' : '<span class="subtle">No date given</span>') + '</dd></div>' +
     '<div><dt>Source</dt><dd>' + (j.source ? esc(j.source) : '<span class="subtle">Not set</span>') + '</dd></div></dl>' +
-    '<div class="inquiry-actions">' + (mail ? '<a class="primary" href="' + esc(mail) + '" data-reply>' + icon('mail', 16) + 'Reply by email</a>' : '<button type="button" class="primary" data-add-email>' + icon('mail', 16) + (contact ? 'Add ' + esc(first || 'their') + '’s email to reply' : 'Add a contact email to reply') + '</button>') + '<button type="button" class="secondary" data-log-reply>' + icon('check', 16) + 'Log your reply</button></div>' +
-    '<p class="inquiry-note subtle">Opening your email app doesn’t mark this answered. After you send your reply, log it here, then mark the follow-up done.</p></section>'
+    '<div class="inquiry-actions">' + (mail ? '<a class="primary" href="' + esc(mail) + '" data-reply>' + icon('mail', 16) + 'Reply by email</a>' : '<button type="button" class="primary" data-add-email>' + icon('mail', 16) + (contact ? 'Add ' + esc(first || 'their') + '’s email to reply' : 'Add a contact email to reply') + '</button>') + (task ? '<button type="button" class="secondary" data-reply-done="' + esc(task.id) + '">' + icon('check', 16) + 'Log reply and complete follow-up</button>' : '<button type="button" class="secondary" data-log-reply>' + icon('check', 16) + 'Log your reply</button>') + '</div>' +
+    '<p class="inquiry-note subtle">' + (task ? 'Opening your email app doesn’t mark this answered. Once your reply is sent, log it: that also completes “' + esc(task.action) + '” (' + esc(dueLabel(task.due).toLowerCase()) + '). <button type="button" class="inline-link" data-log-reply>Log without completing it</button>' : 'Opening your email app doesn’t mark this answered. After you send your reply, log it here.') + '</p></section>'
 }
 async function jobView(root: HTMLElement, id: string, refresh: () => void) {
   const d = await api<{ opportunity: Job, client: Client, contacts: Contact[], followups: Followup[], activities: Activity[], project: LinkedProject | null }>('crm/opportunities/' + encodeURIComponent(id))
@@ -356,28 +359,44 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
   const log = logForm({ opportunity: j.id }, refresh, early ? 'email' : 'call'), fu = followupForm({ opportunity: j.id }, refresh)
   const canBook = !j.project && j.stage !== 'lost'
   const studio = document.querySelector('.workspace-name b')?.textContent?.trim() || ''
+  const showInquiry = early || !!j.inquiry
+  // The reply task the combined action completes: the earliest open "Reply…" follow-up on this job, named on the button's note.
+  const replyTask = d.followups.filter(f => !f.doneAt && /^reply/i.test(f.action)).sort((a, b) => a.due.localeCompare(b.due))[0]
   // Booking grows more prominent as the job gets closer to it: secondary while the inquiry is new, primary from Proposal sent.
   const book = canBook ? '<button class="' + (early ? 'secondary' : 'primary') + '" data-book>' + icon('check', 16) + 'Book & create project</button>' : ''
   root.innerHTML = '<div class="project-back"><a href="#crm/pipeline">' + icon('columns', 15) + 'Pipeline</a></div>' +
-    '<div class="headrow"><div><h1>' + esc(j.title) + '</h1><p class="job-facts"><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a> · ' + [j.value ? money(j.value, j.currency) + ' estimated' : 'No estimate yet', j.shootDate ? (j.stage === 'booked' ? 'Shoot ' : 'Requested ') + dateText(j.shootDate) : '', j.service, j.source ? 'via ' + j.source : ''].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
-    '<div class="head-actions">' + book + (j.project ? '<a class="secondary" href="#project/' + esc(j.project) + '/files">' + icon('folder', 16) + 'Open project</a>' : '') + '<label class="stage-menu big-stage"><span>Stage</span><select data-stage-select>' + stageOptions(j.stage) + '</select></label></div></div>' +
+    '<div class="headrow"><div><h1>' + esc(j.title) + '</h1><p class="job-facts"><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a> · ' + [j.value ? money(j.value, j.currency) + ' estimated' : 'No estimate yet', !showInquiry && j.shootDate ? (dateState(j.stage, j.shootDate) === 'confirmed' ? 'Shoot ' : 'Requested ') + dateText(j.shootDate) : '', j.service, !showInquiry && j.source ? 'via ' + j.source : ''].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
+    '<div class="head-actions">' + book + (j.project ? '<a class="secondary" href="#project/' + esc(j.project) + '/files">' + icon('folder', 16) + 'Open project</a>' : '') + '<label class="stage-menu big-stage"><span>Stage</span><select data-stage-select>' + stageOptions(j.stage) + '</select></label>' +
+    '<details class="job-menu"><summary class="secondary" aria-label="Job actions">' + icon('more', 16) + '<span>Job actions</span></summary><div class="job-menu-list">' + (j.stage !== 'lost' ? '<button type="button" class="plain" data-lost>Mark lost…</button>' : '') + '<button type="button" class="plain danger" data-delete-job>' + icon('trash', 14) + 'Delete job…</button></div></details></div></div>' +
     (j.stage === 'lost' ? '<div class="notice lost-banner">' + icon('flag', 16) + '<span>Marked lost' + (j.lostReason ? ' · ' + esc(j.lostReason) : '') + '</span><button class="secondary small" data-reopen>Reopen job</button></div>' : '') +
-    '<div class="crm-grid job-grid"><div class="crm-main">' + (early || j.inquiry ? inquiryPanel(j, contact, studio) : '') +
-    '<section class="panel next-panel">' + followupPanel(d.followups, false) + fu.html + '</section>' +
+    '<div class="crm-grid job-grid"><div class="crm-main">' + (showInquiry ? inquiryPanel(j, contact, studio, replyTask) : '') +
     '<section class="panel activity-panel"><h2>Activity</h2>' + log.html + timeline(d.activities, false) + '</section></div>' +
-    '<aside class="crm-side">' +
+    // The next follow-up sits at the top of the side column, in the first screen next to the inquiry (on phones it follows the inquiry).
+    '<aside class="crm-side"><section class="panel next-panel">' + followupPanel(d.followups, false) + fu.html + '</section>' +
     '<section class="panel project-panel"><h2>Project & gallery</h2>' + (d.project ? projectCard(d.project) : '<p class="quiet small-quiet">' + (canBook ? 'Book this job to create its project.' : 'No linked project.') + '</p>') + '</section>' +
     '<section class="panel details"><div class="panel-head"><h2>Details</h2><button class="plain" data-edit>Edit</button></div><dl>' +
     '<dt>Client</dt><dd><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a></dd>' +
-    '<dt>Contact</dt><dd>' + (contact ? esc(contact.name) + (contact.role ? '<small>' + esc(contact.role) + '</small>' : '') + (contact.email ? '<a href="mailto:' + esc(contact.email) + '">' + esc(contact.email) + '</a>' : '') + (contact.phone ? '<a href="tel:' + esc(contact.phone) + '">' + esc(contact.phone) + '</a>' : '') : '<span class="subtle">None</span>') + '</dd>' +
+    (showInquiry ? '' : '<dt>Contact</dt><dd>' + (contact ? esc(contact.name) + (contact.role ? '<small>' + esc(contact.role) + '</small>' : '') + (contact.email ? '<a href="mailto:' + esc(contact.email) + '">' + esc(contact.email) + '</a>' : '') + (contact.phone ? '<a href="tel:' + esc(contact.phone) + '">' + esc(contact.phone) + '</a>' : '') : '<span class="subtle">None</span>') + '</dd>' +
     '<dt>Source</dt><dd>' + (j.source ? esc(j.source) : '<span class="subtle">Not set</span>') + '</dd>' +
-    '<dt>Received</dt><dd>' + esc(new Date(j.created).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</dd>' +
+    '<dt>Received</dt><dd>' + esc(new Date(j.created).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</dd>') +
+    (j.service ? '<dt>Service</dt><dd>' + esc(j.service) + '</dd>' : '') +
     // Notes are the creator's own. On older form inquiries they started as a copy of the message; that copy isn't shown twice.
     (j.notes && j.notes !== j.inquiry ? '<dt>Your notes</dt><dd class="pre">' + esc(j.notes) + '</dd>' : '') + '</dl>' +
-    '<div class="detail-actions">' + (j.stage !== 'lost' ? '<button class="plain" data-lost>Mark lost</button>' : '') + '<button class="plain danger" data-delete-job>' + icon('trash', 14) + 'Delete job</button></div></section></aside></div>'
+    '</section></aside></div>'
   setCrumbs([['Clients', '#crm'], [d.client.name, '#crm/client/' + j.client], [j.title, '']], root)
   log.wire(root); fu.wire(root); wireFollowups(root.querySelector('.next-panel')!, refresh)
   root.querySelector('[data-add-email]')?.addEventListener('click', () => contactForm(j.client, contact || null, refresh))
+  root.querySelector<HTMLButtonElement>('[data-reply-done]')?.addEventListener('click', async e => {
+    const b = e.currentTarget as HTMLButtonElement
+    if (!replyTask || !await confirmDialog('Log your reply and complete the follow-up?', 'Rosette records an email reply' + (contact ? ' to ' + contact.name : '') + ' in this job’s activity and marks “' + replyTask.action + '” (' + dueLabel(replyTask.due).toLowerCase() + ') done. Only do this once your email is sent.', 'Log reply and complete')) return
+    // One key per confirmed reply: a retry after a dropped connection sends the same key, so nothing is logged twice.
+    const key = crypto.randomUUID()
+    await act(b, async () => {
+      try { await api('crm/followups/' + replyTask.id + '/reply', 'POST', { key }) }
+      catch (err) { if (!(err instanceof ApiError) || err.status >= 500) await api('crm/followups/' + replyTask.id + '/reply', 'POST', { key }); else throw err }
+      notify('Reply logged and follow-up completed'); refresh()
+    })
+  })
   root.querySelector('[data-log-reply]')?.addEventListener('click', () => {
     const f = root.querySelector<HTMLFormElement>('.log-form')!
     f.querySelector<HTMLInputElement>('[name=kind][value=email]')!.checked = true

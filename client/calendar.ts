@@ -17,6 +17,13 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const key = (d: Date) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 const parse = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d) }
 
+// A month cell has room for a word or two: the name that identifies the work (the client, or the project), while the
+// pill's style says what kind of event it is. The day list and the accessible name keep the full type and title.
+function cellName(e: CalEvent) {
+  const who = (e.detail || '').split(' · ')[0].trim()
+  if (e.kind === 'request' || e.kind === 'shoot' || e.kind === 'followup') return who || e.title.replace(/^inquiry from\s+/i, '')
+  return e.title
+}
 // Hidden kinds and the chosen day survive moving between months while the tab is open.
 const hidden = new Set<Kind>()
 let chosen = ''
@@ -65,10 +72,10 @@ export async function calendarView(root: HTMLElement, month?: string) {
     const shown = visible()
     grid.innerHTML = days.map(d => {
       const k = key(d), list = shown.filter(e => e.date === k), out = d.getMonth() !== first.getMonth()
-      const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? ', ' + list.map(e => (e.kind === 'request' ? 'requested date: ' : e.kind === 'shoot' ? 'confirmed shoot: ' : '') + e.title).join('; ') : '')
+      const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (list.length ? ', ' + list.map(e => ({ request: 'requested date: ', shoot: 'confirmed shoot: ', followup: 'follow-up: ', project: 'project date: ', expiry: 'gallery closes: ' }[e.kind]) + e.title + (e.detail ? ', ' + e.detail : '')).join('; ') : '')
       return '<button type="button" role="gridcell" class="cal-day' + (out ? ' out' : '') + (k === todayKey ? ' today' : '') + (k === chosen ? ' chosen' : '') + (k < todayKey ? ' past' : '') + '" data-day="' + k + '" aria-label="' + esc(name) + '" aria-selected="' + (k === chosen) + '" tabindex="' + (k === chosen ? 0 : -1) + '">' +
         '<span class="cal-num">' + d.getDate() + '</span>' +
-        (list.length ? '<span class="cal-pills">' + list.slice(0, 3).map(e => '<span class="cal-pill ' + e.kind + '">' + (e.kind === 'request' ? 'Requested · ' : '') + esc(e.title) + '</span>').join('') + (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + ' more</span>' : '') + '</span>' +
+        (list.length ? '<span class="cal-pills">' + list.slice(0, 3).map(e => '<span class="cal-pill ' + e.kind + '" title="' + esc(KINDS.find(k => k.id === e.kind)!.label.replace(/s$/, '') + ': ' + e.title + (e.detail ? ' · ' + e.detail : '')) + '">' + esc(cellName(e)) + '</span>').join('') + (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + ' more</span>' : '') + '</span>' +
           '<span class="cal-dots" aria-hidden="true">' + list.slice(0, 4).map(e => '<i class="cal-dot ' + e.kind + '"></i>').join('') + '</span>' : '') +
         '</button>'
     }).join('')

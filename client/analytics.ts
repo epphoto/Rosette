@@ -32,7 +32,6 @@ export async function analyticsView(root: HTMLElement, period?: string) {
   const [stats, data] = await Promise.allSettled([api<Stats>('crm/stats?days=' + days), api<Analytics>('crm/analytics?days=' + days)])
   strip.removeAttribute('aria-busy')
   strip.innerHTML = stats.status === 'fulfilled' ? (['revenue', 'conversion', 'average', 'completed'] as const).map(id => tile(id, stats.value, false)).join('') : '<p class="quiet small-quiet">Couldn’t load your numbers. ' + esc(message(stats.reason)) + '</p>'
-  void import('./metric.tsx').then(m => m.mountBookedRevenue(root.querySelector<HTMLElement>('[data-chart]')!)).catch(() => {})
 
   detail.removeAttribute('aria-busy')
   if (data.status === 'rejected') { detail.innerHTML = '<p class="quiet small-quiet">Couldn’t load analytics. ' + esc(message(data.reason)) + '</p>'; return }
@@ -65,9 +64,17 @@ export async function analyticsView(root: HTMLElement, period?: string) {
     ? '<ul class="an-rows">' + a.lostReasons.map(r => '<li class="lost"><span>' + (r.name ? esc(r.name) : 'No reason given') + '</span>' + bar(r.count, maxLost) + '<b>' + r.count + '</b><small></small></li>').join('') + '</ul>'
     : empty('No lost jobs in the last ' + label + '.')
 
+  // Booking-dependent views (revenue chart, booked by service) only appear once the period has a booking; until then one
+  // short line says what will show up, instead of three empty panels repeating "nothing booked".
+  const chartBox = root.querySelector<HTMLElement>('[data-chart]')!
+  if (f.booked) void import('./metric.tsx').then(m => m.mountBookedRevenue(chartBox)).catch(() => {})
+  else chartBox.closest('section')!.hidden = true
+  const waiting = [!f.booked ? 'booked revenue over time' : '', !a.services.length ? 'booked work by service' : '', !a.lostReasons.length ? 'reasons jobs were lost' : ''].filter(Boolean)
+  const later = waiting.length ? '<p class="an-later">' + icon('grid', 15) + '<span>' + (f.inquiries ? 'Once ' + (f.booked ? 'more jobs are booked or lost' : 'a job is booked or lost') + ' in the last ' + label + ', you’ll also see ' : 'As inquiries come in, you’ll also see ') + waiting.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.</span></p>' : ''
   const section = (id: string, title: string, sub: string, body: string) => '<section class="an-card" aria-labelledby="an-' + id + '"><header class="an-head"><h2 id="an-' + id + '">' + title + '</h2><span class="subtle">' + sub + '</span></header>' + body + '</section>'
+  const rest = [a.services.length ? section('services', 'Booked by service', 'Last ' + label, services) : '', a.lostReasons.length ? section('lost', 'Why jobs were lost', 'Inquiries in the last ' + label, lost) : ''].filter(Boolean)
   detail.innerHTML =
     '<div class="an-pair">' + section('funnel', 'Inquiries', plural(f.inquiries, 'inquiry').replace('inquirys', 'inquiries') + ' in the last ' + label, funnel) + section('pipeline', 'Open pipeline', 'Right now', pipeline) + '</div>' +
-    section('sources', 'Where your work comes from', 'Inquiries in the last ' + label + ', by source', sources) +
-    '<div class="an-pair">' + section('services', 'Booked by service', 'Last ' + label, services) + section('lost', 'Why jobs were lost', 'Inquiries in the last ' + label, lost) + '</div>'
+    (f.inquiries ? section('sources', 'Where your work comes from', 'Inquiries in the last ' + label + ', by source', sources) : '') +
+    (rest.length ? '<div class="an-pair">' + rest.join('') + '</div>' : '') + later
 }

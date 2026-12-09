@@ -2,6 +2,7 @@
 // Every query is scoped to the signed-in workspace (owner). Any id supplied by the
 // browser is re-checked against that workspace before it is read, changed or linked.
 import { randomUUID } from 'node:crypto'
+import { calendarKind } from '../client/booking.ts'
 import { query, transaction } from './db.ts'
 import type { Row } from './db.ts'
 import { body, fail, json, str } from './util.ts'
@@ -231,6 +232,28 @@ export async function crm(req: Request, parts: string[], w: Row): Promise<Respon
         if (done.length) await log(q, w, f.client, f.opportunity || null, 'followup', 'Completed: ' + f.action)
       })
       return json({ ok: true })
+    }
+    // Log an email reply and complete this follow-up in one step. The key names the reply, so a double-click or a retry
+    // after a dropped connection can't log it twice, and only this follow-up is completed.
+    if (id && action === 'reply' && method === 'POST') {
+      const f = await own(query, 'followups', id, w.id, 'Follow-up')
+      const key = String(b.key || '')
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) fail(400, 'Missing reply key.')
+      const body = text(b.body, 4000, 'details') || 'Replied to their inquiry by email.'
+      let state: 'done' | 'retry' | 'closed' = 'closed'
+      await transaction(async q => {
+        const [seen] = await q('SELECT id FROM activities WHERE id=? AND owner=?', [key, w.id])
+        if (seen) { state = 'retry'; return }
+        const done = await q('UPDATE followups SET done_at=?,updated=? WHERE id=? AND owner=? AND done_at IS NULL RETURNING id', [Date.now(), Date.now(), f.id, w.id])
+        if (!done.length) return
+        const now = Date.now()
+        await q('INSERT INTO activities(id,owner,client,opportunity,kind,body,author,author_name,created) VALUES(?,?,?,?,?,?,?,?,?)', [key, w.id, f.client, f.opportunity || null, 'email', body, w.id, w.name, now])
+        await log(q, w, f.client, f.opportunity || null, 'followup', 'Completed: ' + f.action)
+        await touch(q, f.client)
+        state = 'done'
+      })
+      if (state === 'closed') fail(409, 'This follow-up was already completed, so nothing was logged.')
+      return json({ ok: true, repeated: state === 'retry' })
     }
     if (id && action === 'reschedule' && method === 'POST') {
       const f = await own(query, 'followups', id, w.id, 'Follow-up')
@@ -531,7 +554,7 @@ async function calendar(w: Row, url: URL) {
   ])
   const events: Row[] = []
   // Only booked work is a confirmed shoot; an unbooked inquiry's date is what the prospect asked for.
-  for (const o of shoots) events.push({ kind: o.stage === 'booked' ? 'shoot' : 'request', date: o.shoot_date, title: o.title, detail: o.client_name, stage: o.stage, href: '#crm/job/' + o.id })
+  for (const o of shoots) events.push({ kind: calendarKind(o.stage), date: o.shoot_date, title: o.title, detail: o.client_name, stage: o.stage, href: '#crm/job/' + o.id })
   for (const f of followups) events.push({ kind: 'followup', date: f.due, title: f.action, detail: f.client_name + (f.opportunity_title ? ' · ' + f.opportunity_title : ''), href: f.opportunity ? '#crm/job/' + f.opportunity : '#crm/client/' + f.client })
   for (const p of projects) {
     // One engagement, one entry: a booked job's project date isn't shown beside the job's shoot date (even when the two

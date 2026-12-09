@@ -1,14 +1,14 @@
-import { api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify } from './ui.ts'
+import { DEMO, api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify } from './ui.ts'
 import type { Asset, Detail, Draft } from './ui.ts'
 import { steps } from './studio.ts'
-import { kindOf, summarize, versionLine } from './versions.ts'
+import { addable, changeList, kindOf, summarize, versionLine } from './versions.ts'
 const isVideo=(f?:Asset)=>!!f&&(f.mime.startsWith('video/')||/\.(mp4|m4v|mov|mxf|mkv|webm|avi|mts|m2ts)$/i.test(f.name))
 const isPhoto=(f?:Asset)=>!!f&&!isVideo(f)&&(f.mime.startsWith('image/')||/\.(png|webp|jpe?g|heic|avif|tiff?|gif)$/i.test(f.name))
 const isVertical=(f?:Asset)=>!!f&&f.height>f.width&&f.width>0
 const thumb=(f?:Asset)=>f?.poster?'<img alt="" src="'+mediaPath(f.id,'poster')+'">':'<span class="tile-blank">'+icon(isVideo(f)?'film':'image',22)+'</span>'
 const same=(a:Draft|null,b:Draft)=>!!a&&JSON.stringify(a)===JSON.stringify(b)
 
-export function builder(root:HTMLElement,p:Detail){
+export function builder(root:HTMLElement,p:Detail,review=false){
   let draft=structuredClone(p.draft),dirty=false,busy=false,saving=false,timer=0,saveText='All changes saved'
   let lastUndo:(()=>void)|null=null
   // A new or untouched gallery (never published, nothing placed, no custom section names) gets sections that fit its
@@ -133,6 +133,16 @@ export function builder(root:HTMLElement,p:Detail){
   // What the client link opens next to what the builder holds, from the unsaved draft as the creator edits.
   const kinds=new Map(p.files.map(f=>[f.id,kindOf(f.mime,f.name)]))
   const versions=()=>versionLine(summarize(p.published?p.live:null,draft,id=>kinds.get(id)||'file'))
+  // Review changes: what the client will see differently after publishing, named file by file.
+  const infoOf=(id:string)=>{const f=p.files.find(x=>x.id===id);return f?{name:f.name,kind:kinds.get(id)||'file' as const}:undefined}
+  const changeLines=()=>p.published&&p.live&&!upToDate()?changeList(p.live,draft,infoOf):[]
+  function changesHTML(){
+    const lines=changeLines()
+    if(!p.published||upToDate())return ''
+    return '<h2 tabindex="-1">What publishing will change</h2><p class="changes-lede">Your client’s link opens the last published version until you publish. Download and expiry settings aren’t listed here: they already apply to the live link.</p>'+
+      (lines.length?'<ul class="change-list">'+lines.map(l=>'<li>'+esc(l)+'</li>').join('')+'</ul>':'<p class="changes-lede">Small edits only, nothing your client would notice.</p>')+
+      '<div class="changes-actions"><button data-do="preview" class="secondary small">'+icon('eye',15)+'Preview draft</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',15)+'Open live gallery</a><button data-do="publish" class="primary small" '+(itemCount()?'':'disabled')+'>'+icon('layers',15)+'Publish changes</button></div>'
+  }
   const publishedText=()=>p.publishedAt?'Changes published '+new Date(p.publishedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.':''
   const upToDate=()=>p.published&&!dirty&&same(p.live,draft)
   const publishHint=()=>!itemCount()?'Add at least one file to a section to publish.':upToDate()?'Nothing new to publish.':!p.downloads?'Downloads are off: your client can watch but not download originals.':''
@@ -143,12 +153,12 @@ export function builder(root:HTMLElement,p:Detail){
     return '<span class="delivery-bar-text"><span class="status '+st.cls+'">'+st.text+'</span><small data-versions>'+esc(versions())+'</small></span>'+(p.published&&upToDate()?'<button data-do="copy" class="secondary small">'+icon('link',14)+'Copy link</button>':'<button data-do="publish" class="primary small" '+(!itemCount()||upToDate()?'disabled':'')+'>'+(p.published?'Publish changes':'Publish gallery')+'</button>')
   }
   function render(){
-    const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
+    const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>addable(a)&&!included.includes(a.id))
     const st=liveState(),blocked=!itemCount()||upToDate(),label=p.published?'Publish changes':'Publish gallery',previewLabel=p.published&&!upToDate()?'Preview draft':'Preview as client'
     // Guidance only where it applies: the featured film once there's a video placed, the cover once there's a frame to use.
     const placed=included.map(file),hasVideo=placed.some(isVideo),hasFrame=placed.some(f=>f?.poster)
     if(!draft.sections.length&&available.length)draft.sections.push({name:'Gallery',items:[]})
-    root.innerHTML='<div class="builder"><section>'+startCard(available)+'<div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label>'+(hasVideo||draft.featured?'<p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p>':'')+(hasFrame||draft.coverFile?'<p class="feature-hint">'+icon('image',14)+' '+(draft.coverFile&&file(draft.coverFile)?'Cover photo: <b>'+esc(file(draft.coverFile)?.name)+'</b>. It fills the banner at the top of the gallery.':'Pick a cover photo with the picture button on any tile. It fills the banner at the top of the gallery.')+'</p>':'')+coverPosition()+'</div>'+
+    root.innerHTML='<div class="builder"><section><div class="changes-card" id="changes" data-changes'+(changesHTML()?'':' hidden')+'>'+changesHTML()+'</div>'+startCard(available)+'<div class="section-title"><h2>Gallery content</h2></div><div class="builder-card form"><label>Welcome message<textarea data-message maxlength="2000" rows="3" placeholder="A note for your client…">'+esc(draft.message)+'</textarea></label>'+(hasVideo||draft.featured?'<p class="feature-hint">'+icon('flag',14)+' '+(draft.featured?'Featured film: <b>'+esc(file(draft.featured)?.name)+'</b>. It opens the gallery in the large player.':'Pick a featured film with the flag on any video tile. It opens the gallery in the large player.')+'</p>':'')+(hasFrame||draft.coverFile?'<p class="feature-hint">'+icon('image',14)+' '+(draft.coverFile&&file(draft.coverFile)?'Cover photo: <b>'+esc(file(draft.coverFile)?.name)+'</b>. It fills the banner at the top of the gallery.':'Pick a cover photo with the picture button on any tile. It fills the banner at the top of the gallery.')+'</p>':'')+coverPosition()+'</div>'+
       '<div class="section-title"><h2>Sections</h2><button class="plain" data-do="section">'+icon('plus',15)+'Add section</button></div>'+
       draft.sections.map((s,i)=>'<div class="builder-section"><div class="section-row"><label class="section-name-wrap">'+icon('edit',14)+'<input class="section-name" aria-label="Name of section '+(i+1)+' of '+draft.sections.length+'" maxlength="80" data-name="'+i+'" value="'+esc(s.name)+'"></label><span class="subtle">'+s.items.length+'</span>'+sectionControls(i)+'</div>'+
         '<ul class="tile-grid" data-list="'+i+'">'+s.items.map((id,j)=>tile(id,i,j)).join('')+'<li class="tile tile-add"><button class="add-file" data-pick="'+i+'" '+(available.length?'':'disabled')+'>'+icon('plus',18)+'<span>'+(available.length?'Add files':'All files added')+'</span></button></li></ul></div>').join('')+'</section>'+
@@ -180,6 +190,8 @@ export function builder(root:HTMLElement,p:Detail){
     const note=root.querySelector('.delivery-note');if(note)note.firstChild!.textContent=st.note+' '
     const hint=root.querySelector('[data-hint]');if(hint)hint.textContent=publishHint()
     root.querySelectorAll('[data-versions]').forEach(el=>el.textContent=versions())
+    const ch=root.querySelector<HTMLElement>('[data-changes]')
+    if(ch&&!ch.contains(document.activeElement)){const html=changesHTML();ch.hidden=!html;ch.innerHTML=html}
     const pl=root.querySelector('[data-preview-label]');if(pl)pl.textContent=p.published&&!upToDate()?'Preview draft':'Preview as client'
     root.querySelectorAll<HTMLButtonElement>('[data-do=publish]').forEach(b=>b.disabled=!itemCount()||upToDate())
     refreshSteps()
@@ -235,7 +247,7 @@ export function builder(root:HTMLElement,p:Detail){
   }
   // Media picker: poster frames, grouped by folder, several at once.
   function pick(section:number){
-    const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>a.state!=='uploading'&&!included.includes(a.id))
+    const included=draft.sections.flatMap(s=>s.items),available=p.files.filter(a=>addable(a)&&!included.includes(a.id))
     const folders=[...new Set(available.map(f=>f.folder))]
     // section -1: the first-step picker, which sorts what's chosen into the right sections like "Add all".
     const d=dialog(section<0?'Choose files for the gallery':'Add files to '+draft.sections[section].name,'<form class="picker">'+folders.map(fo=>{const list=available.filter(f=>f.folder===fo);return '<fieldset><legend><span>'+esc(fo)+'</span><button type="button" class="plain" data-all="'+esc(fo)+'">Select all '+list.length+'</button></legend><div class="pick-grid">'+list.map(f=>'<label class="pick-item"><input type="checkbox" name="pick" value="'+esc(f.id)+'" data-folder="'+esc(fo)+'"><span class="pick-thumb">'+thumb(f)+(isVideo(f)?'<i>'+icon('play',11)+'</i>':'')+'</span><span class="pick-name">'+esc(f.name)+'</span></label>').join('')+'</div></fieldset>'}).join('')+
@@ -262,7 +274,7 @@ export function builder(root:HTMLElement,p:Detail){
     while(saving)await new Promise(r=>setTimeout(r,80))
     root.setAttribute('inert','')
     try{
-      if(action==='preview'){p=await api<Detail>('projects/'+p.id+'/draft','POST',{draft,revision:p.revision});dirty=false;location.assign('/?preview='+p.id);return}
+      if(action==='preview'){p=await api<Detail>('projects/'+p.id+'/draft','POST',{draft,revision:p.revision});dirty=false;location.assign((DEMO?'/demo':'/')+'?preview='+p.id);return}
       const first=!p.published
       p=await api<Detail>('projects/'+p.id+'/'+action,'POST',{draft,revision:p.revision})
       if(action==='publish'){draft=structuredClone(p.draft);dirty=false;saveText='Draft saved.';render();published(first);return}
@@ -341,4 +353,6 @@ export function builder(root:HTMLElement,p:Detail){
     items.splice(at,0,id);dragging=null;mark();render()
   })
   render()
+  // Arriving from Review changes: the summary takes focus once the page has settled.
+  if(review)setTimeout(()=>{const box=root.querySelector<HTMLElement>('#changes:not([hidden])');if(!box)return;box.scrollIntoView({block:'start'});box.querySelector<HTMLElement>('h2')?.focus({preventScroll:true})},80)
 }

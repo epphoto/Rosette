@@ -1,7 +1,7 @@
-import type { Summary } from './versions.ts'
+import type { Availability, Summary } from './versions.ts'
 export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;originalWidth?:number;originalHeight?:number;duration:number;poster:boolean;preview:boolean}
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
-export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
+export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;available:Availability;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Note {id:string;reaction:string;label:string;message:string;name:string;created:number}
 export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string;reminderTo:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
@@ -44,7 +44,10 @@ export const brand=()=>'<span class="folio-wordmark" role="img" aria-label="Rose
 export function bytes(n:number){if(!n)return '0 B';const i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/1024**i).toLocaleString(undefined,{maximumFractionDigits:i?1:0})+' '+['B','KB','MB','GB','TB'][i]}
 export const dateText=(v:string)=>v?new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):''
 export const timeText=(n:number)=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
-export const mediaPath=(id:string,kind:string,token='')=>'/api/media/'+encodeURIComponent(id)+'/'+kind+(token?'?gallery='+encodeURIComponent(token):'')
+// The sample studio (/demo) and its client pages read a recorded snapshot instead of the API: see demo.ts.
+export const DEMO=typeof location!=='undefined'&&/^\/(demo|[gi]\/sample[\w-]*)\/?$/.test(location.pathname)
+export const demoMedia:Record<string,Record<string,string>>={}
+export const mediaPath=(id:string,kind:string,token='')=>DEMO&&demoMedia[id]?demoMedia[id][kind]||demoMedia[id].poster:'/api/media/'+encodeURIComponent(id)+'/'+kind+(token?'?gallery='+encodeURIComponent(token):'')
 // Toast with an optional single action (e.g. Undo). Actions stay up longer so there is time to use them.
 export function notify(s:string,action?:{label:string,run:()=>void}){let el=document.getElementById('toast');if(!el){el=document.createElement('div');el.id='toast';el.role='status';document.body.append(el)}
   el.textContent=s;el.hidden=false
@@ -64,6 +67,7 @@ export async function copyLink(url:string,done='Gallery link copied'){
 }
 export class ApiError extends Error {status:number;constructor(status:number,msg:string){super(msg);this.status=status}}
 export async function api<T=any>(path:string,method='GET',payload?:unknown):Promise<T>{
+  if(DEMO){const {demoApi}=await import('./demo.ts');return demoApi(path,method,payload)}
   // No connection, or an answer that isn't Rosette's JSON (a proxy's error page): say so in words, never "Failed to fetch".
   let res:Response
   try{res=await fetch('/api/'+path,{method,cache:'no-store',credentials:'same-origin',headers:payload===undefined?{}:{'Content-Type':'application/json'},body:payload===undefined?undefined:JSON.stringify(payload)})}

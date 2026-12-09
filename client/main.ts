@@ -64,7 +64,7 @@ export function mount(host:HTMLElement){
         if(view==='files'){
           fileTab=true;fileView(space,p,refresh)
           if(p.files.some(f=>f.state==='processing'))timer=window.setTimeout(()=>{if(!document.querySelector('dialog')&&!document.querySelector('.file-search input:focus'))refresh();else timer=window.setTimeout(refresh,10000)},7000)
-        }else builder(space,p)
+        }else builder(space,p,bits[3]==='changes')
         document.title=p.title+' · Rosette'
       }else if(tab==='crm'){await crmView(content,bits.slice(1),refresh);if(seq!==generation)return;document.title='Clients · Rosette'
       }else if(tab==='settings'){if(bits[1]==='account'){accountSettings(content,studio);document.title='Account · Rosette'}else{settings(content,studio.workspace,refresh,studio.projects);document.title='Settings · Rosette'}

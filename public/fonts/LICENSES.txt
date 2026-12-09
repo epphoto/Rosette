@@ -7,3 +7,5 @@ JetBrains Mono   — Copyright 2020 The JetBrains Mono Project Authors. SIL Open
 License text: https://openfontlicense.org
 
 Poppins (Indian Type Foundry), SIL Open Font License 1.1. Files: poppins-*.woff2, fetched from Google Fonts.
+
+Geist Sans — Copyright 2023 Vercel, made in collaboration with basement.studio. SIL Open Font License 1.1. File: geist-sans-latin-600-normal.woff2, from Fontsource (@fontsource/geist-sans 5.3.1).

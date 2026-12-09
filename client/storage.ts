@@ -6,7 +6,16 @@ interface Usage { used: number, reserved: number, limit: number, left: number | 
 
 const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
 // Share of the workspace's used storage, without rounding a real project down to 0%.
-const share = (part: number, whole: number) => { const p = whole ? part / whole * 100 : 0; return p > 0 && p < 1 ? '<1%' : Math.round(p) + '%' }
+// Computed from bytes before formatting: 100% only when a project really holds everything, >99% when another project
+// holds a sliver, <1% for a sliver; nothing is shown when nothing is stored.
+export const share = (part: number, whole: number) => {
+  if (!whole || part <= 0) return whole ? '0%' : ''
+  if (part >= whole) return '100%'
+  const p = part / whole * 100
+  if (p < 1) return '<1%'
+  if (p > 99) return '>99%'
+  return Math.round(p) + '%'
+}
 
 export function storagePanel() {
   const d = dialog('Storage usage', '<div class="su" aria-live="polite"></div>')
@@ -25,6 +34,8 @@ export function storagePanel() {
       body.querySelector<HTMLButtonElement>('[data-retry]')!.focus()
       return
     }
+    // Shares are of what the listed projects hold, so they agree with each other.
+    const listed = u.projects.reduce((n, p) => n + p.bytes, 0)
     body.removeAttribute('aria-busy')
     const taken = u.used + u.reserved, pct = u.limit ? Math.min(100, taken / u.limit * 100) : 0
     const level = !u.limit ? '' : pct >= 100 ? ' full' : pct >= 90 ? ' near' : ''
@@ -36,7 +47,7 @@ export function storagePanel() {
       (level ? '<p class="su-warn">' + (level === ' full' ? 'Your storage is full. Delete files you no longer need before uploading more.' : 'Only ' + bytes(u.left || 0) + ' left. Check the largest projects below before a big upload.') + '</p>' : '') +
       '<h3 class="su-title">By project</h3>' +
       (u.projects.length
-        ? '<ol class="su-list">' + u.projects.map(p => '<li><a href="#project/' + esc(p.id) + '/files" class="su-row"><span class="su-name"><b>' + esc(p.title) + '</b><small>' + esc(p.client) + (p.client ? ' · ' : '') + plural(p.files, 'file') + '</small></span><span class="su-size"><b>' + bytes(p.bytes) + '</b><small>' + share(p.bytes, u.used) + ' of used</small></span><span class="su-bar" aria-hidden="true"><i style="width:' + (p.bytes / u.projects[0].bytes * 100).toFixed(1) + '%"></i></span></a></li>').join('') + '</ol>' +
+        ? '<ol class="su-list">' + u.projects.map(p => '<li><a href="#project/' + esc(p.id) + '/files" class="su-row"><span class="su-name"><b>' + esc(p.title) + '</b><small>' + esc(p.client) + (p.client ? ' · ' : '') + plural(p.files, 'file') + '</small></span><span class="su-size"><b>' + bytes(p.bytes) + '</b><small>' + (share(p.bytes, listed) ? share(p.bytes, listed) + ' of used' : '') + '</small></span><span class="su-bar" aria-hidden="true"><i style="width:' + (p.bytes / u.projects[0].bytes * 100).toFixed(1) + '%"></i></span></a></li>').join('') + '</ol>' +
           (u.emptyProjects ? '<p class="su-note">' + plural(u.emptyProjects, 'project') + ' with no files yet.</p>' : '')
         : '<div class="su-empty">' + icon('folder', 28) + '<p><b>Nothing stored yet</b>' + (u.emptyProjects ? 'Upload footage to a project and it shows up here, largest first.' : 'Create a project and upload footage. Each project shows up here, largest first.') + '</p><a class="secondary small" href="#projects">Open projects</a></div>')
   }

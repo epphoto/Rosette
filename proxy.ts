@@ -4,7 +4,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 const waitlistOnly = () => process.env.WAITLIST_ONLY === '1'
-const open = new Set(['/waitlist', '/privacy'])
+// The sample studio shown on the waiting list (and its sample client pages) reads only a static snapshot, never the API.
+const open = new Set(['/waitlist', '/privacy', '/demo', '/g/sample', '/g/sample-wedding', '/i/sample-form'])
 
 export function proxy(req: NextRequest) {
   if (!waitlistOnly() || open.has(req.nextUrl.pathname)) return NextResponse.next()
