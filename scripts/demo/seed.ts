@@ -1,8 +1,9 @@
 // Seeds the sample studio behind /demo into a throwaway local Rosette, so capture.mjs can record what the
-// real screens read. Uses only the approved demo media already on the homepage (public/demo, public/sample).
+// real screens read. Photos are the studio's own set (public/demo/ws-*.jpg); videos come from public/demo and public/sample.
 //   APP_MODE=local DATA_DIR=<empty dir> PORT=3198 node scripts/local.ts   (in another shell)
 //   APP_MODE=local DATA_DIR=<same dir> node scripts/demo/seed.ts http://localhost:3198 > ids.json
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { readFileSync, mkdirSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 const BASE = process.argv[2], DATA = process.env.DATA_DIR!
@@ -33,8 +34,10 @@ async function upload(p: string, src: string, name: string, folder: string) {
   await call('files/' + init.id + '/finish', 'POST', {})
   mkdirSync(join(DATA, 'objects'), { recursive: true })
   const key = init.id + '.jpg'; copyFileSync('public' + poster, join(DATA, 'objects', key))
-  const [w, h, bytes] = SIZE[src] || [3840, 5760, 8.4e6]
-  const [pw, ph] = video ? [w, h] : (src.includes('photo-road') || src.includes('sample/film') ? [5760, 3840] : [w, h])
+  // Photos keep their real shape, scaled to a camera-sized original (long edge 5760).
+  const px = video ? [] : execFileSync('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file], { encoding: 'utf8' }).match(/\d+$/gm)!.map(Number)
+  const [w, h, bytes] = SIZE[src] || [Math.round(5760 * px[0] / Math.max(px[0], px[1])), Math.round(5760 * px[1] / Math.max(px[0], px[1])), data.length * 14]
+  const [pw, ph] = [w, h]
   await query("UPDATE assets SET state='ready',poster=?,preview=?,width=?,height=?,original_width=?,original_height=?,bytes=?,duration=? WHERE id=?",
     [key, key, pw, ph, pw, ph, Math.round(bytes), video ? (src.includes('vertical') ? 45 : 222) : 0, init.id])
   media[init.id] = { poster, preview: video ? '/' + src : poster, original: video ? '/' + src : poster }
@@ -48,21 +51,24 @@ const p1 = await project('Cinematic Interview', 'Harbor Coffee Co.', -12)
 const raw = [await upload(p1, 'demo/interview.mp4', 'A-cam — Interview wide 001.mov', 'Raw Footage'), await upload(p1, 'sample/film.mp4', 'B-cam — Detail 004.mov', 'Raw Footage')]
 const film = await upload(p1, 'demo/interview.mp4', 'Cinematic Interview.mp4', 'Final Deliverables')
 const vert = await upload(p1, 'demo/interview-vertical.mp4', 'Cinematic Interview — Vertical Cut.mp4', 'Final Deliverables')
-const s1 = await upload(p1, 'demo/porsche-garage.jpg', '911 Turbo — 001.jpg', 'Final Deliverables'), s2 = await upload(p1, 'demo/porsche-turbo.jpg', '911 Turbo — 014.jpg', 'Final Deliverables')
+const s1 = await upload(p1, 'demo/ws-911-street.jpg', 'Stills — 001.jpg', 'Final Deliverables'), s2 = await upload(p1, 'demo/ws-ferrari-red.jpg', 'Stills — 014.jpg', 'Final Deliverables')
 await save(p1, { message: 'Thank you for a great day on set. Your film, the vertical cut and the stills are ready to watch and download.', featured: film, coverFile: film, sections: [{ name: 'Highlight Film', items: [film] }, { name: 'Social Clips', items: [vert] }, { name: 'Photo Set', items: [s1, s2] }] }, 'publish')
 await call('projects/' + p1 + '/downloads', 'POST', { enabled: true })
 
 // 2. Live with unpublished changes: a wedding set with one photo added since publishing.
 const p2 = await project('Ava & Leo, Big Sur', 'Ava Reyes', -5)
-const w = [await upload(p2, 'sample/photo-coast.jpg', 'Big Sur — 001.jpg', 'Final Deliverables'), await upload(p2, 'sample/photo-road.jpg', 'Big Sur — 014.jpg', 'Final Deliverables'), await upload(p2, 'sample/photo-cliffs.jpg', 'Big Sur — 027.jpg', 'Final Deliverables')]
 const hl = await upload(p2, 'sample/vertical.mp4', 'Ava & Leo — Vows teaser.mp4', 'Final Deliverables')
+const w = [await upload(p2, 'demo/ws-wedding-bentley.jpg', 'Big Sur — 001.jpg', 'Final Deliverables'), await upload(p2, 'demo/ws-wedding-classic.jpg', 'Big Sur — 014.jpg', 'Final Deliverables'), await upload(p2, 'demo/ws-911-convertible.jpg', 'Big Sur — 027.jpg', 'Final Deliverables')]
 await save(p2, { coverFile: w[0], sections: [{ name: 'Photos', items: [w[0], w[1]] }] }, 'publish')
 await call('projects/' + p2 + '/downloads', 'POST', { enabled: true })
 await save(p2, { coverFile: w[0], message: 'Your first look at the day. The full set follows next week.', sections: [{ name: 'Photos', items: w }, { name: 'Film', items: [hl] }] })
 
 // 3. Files in, gallery not started.
 const p3 = await project('The 911, Restored', 'Northbound Garage', 3)
-for (const [s, n] of [['demo/porsche-garage.jpg', 'NBG_2201.jpg'], ['demo/porsche-turbo.jpg', 'NBG_2214.jpg'], ['sample/film.mp4', 'Shakedown drive — v2 review.mp4'], ['sample/photo-road.jpg', 'NBG_2240.jpg']]) await upload(p3, s, n, 'Project Files')
+for (const [s, n] of [['sample/film.mp4', 'Shakedown drive — v2 review.mp4'], ['demo/ws-911-matte-rear.jpg', 'NBG_2201.jpg'], ['demo/ws-gt2rs-wheel.jpg', 'NBG_2214.jpg'], ['demo/ws-911-white-taillight.jpg', 'NBG_2227.jpg'], ['demo/ws-911-lot.jpg', 'NBG_2240.jpg'], ['demo/ws-carrera-showroom.jpg', 'NBG_2252.jpg']]) await upload(p3, s, n, 'Project Files')
+
+// Project cards show a photo rather than a video frame. The demo reads covers as plain image paths.
+for (const [id, src] of [[p2, '/demo/ws-wedding-bentley.jpg'], [p3, '/demo/ws-911-lot.jpg']]) await query('UPDATE projects SET cover=? WHERE id=?', [src, id])
 
 // 4. Booked, shoot still ahead: an empty project.
 const p4 = await project('Summit Outfitters launch', 'Summit Outfitters', 9)
