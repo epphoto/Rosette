@@ -9,7 +9,8 @@ import { closed, expiryFields, heartsFor, liveProject, notesFor } from './replie
 import { availability, kindOf, summarize, type FileLite } from '../client/versions.ts'
 import type { Kind } from '../client/versions.ts'
 
-export const defaultFolders=['Raw Footage','Project Files','Final Deliverables']
+// A new project starts with one general folder and the deliverables folder. Projects made before keep their own list.
+export const defaultFolders=['New Folder','Final Deliverables']
 // New galleries start with no sections: the builder proposes ones that fit the project's files (Photos, Films, or both)
 // when it first opens with files to place. Older untouched drafts with the two film sections get the same treatment.
 export const emptyDraft=()=>({message:'',featured:'',sections:[] as {name:string,items:string[]}[]})

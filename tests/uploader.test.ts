@@ -42,7 +42,7 @@ test('upload controller pauses, resumes, and recovers an interrupted direct part
   const bytes=new Uint8Array(8*1024*1024+123);bytes[0]=19;bytes[bytes.length-1]=52
   const file=new File([bytes],'Client edit.bin',{type:'application/octet-stream'})
   const wait=async(state:string)=>{const deadline=Date.now()+10000;while(tasks[0]?.status!==state&&Date.now()<deadline)await pause(10);assert.equal(tasks[0]?.status,state,tasks[0]?.error)}
-  enqueue(id,'Project Files',[file]);taskClick(tasks[0].key);await wait('Paused')
+  enqueue(id,'New Folder',[file]);taskClick(tasks[0].key);await wait('Paused')
   taskClick(tasks[0].key);await wait('Failed')
   assert.equal(puts,2)
   taskClick(tasks[0].key);await wait('Complete')

@@ -3,7 +3,7 @@ import type { Asset, Detail } from './ui.ts'
 import { enqueue, queueHTML } from './uploads.ts'
 const states:Record<string,string>={ready:'Ready',processing:'Preparing preview',failed:'Preview failed',uploading:'Incomplete — reselect to resume'}
 const preferences=new Map<string,string>()
-// The three starter folders stay; only folders the creator added can be deleted (and only when empty).
+// Final Deliverables (and the older starter folders) stay; any other folder, "New Folder" included, can be deleted when empty.
 const DEFAULTS=['Raw Footage','Project Files','Final Deliverables']
 const plural=(n:number,word:string)=>n+' '+word+(n===1?'':'s')
 // The page is "Project files"; the starter folder with the same name reads "Working files" so the two don't collide.
@@ -15,7 +15,7 @@ const shape=(f:Asset)=>{const w=f.originalWidth||f.width,h=f.originalHeight||f.h
 let view:'grid'|'list'='grid'
 const meta=(f:Asset)=>[f.duration?timeText(f.duration):'',[shape(f),dims(f)].filter(Boolean).join(' '),bytes(f.bytes),states[f.state]||esc(f.state)].filter(Boolean).join(' · ')
 export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
-  // New projects start where a shoot starts: the first folder (Raw Footage), not Final Deliverables.
+  // New projects start in the first folder (New Folder), not Final Deliverables.
   // A returning creator lands on their files: the folder they last chose, else the first one with files in it.
   let folder=preferences.get(p.id)||p.folders.find(f=>p.files.some(x=>x.folder===f))||p.folders[0]
   if(!p.folders.includes(folder))folder=p.folders[0]
