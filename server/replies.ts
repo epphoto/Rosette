@@ -174,25 +174,64 @@ export async function enqueue(q: Q, project: string | null, kind: string, m: Mai
   const now = Date.now()
   await q('INSERT INTO emails(id,project,kind,recipient,message,status,attempts,next_at,created) VALUES(?,?,?,?,?,?,0,?,?)', [randomUUID(), project, kind, m.to, JSON.stringify(m), 'queued', now, now])
 }
-// A closing reminder is only worth sending while its gallery is still open on the link it points to.
-async function stillWanted(e: Row) {
-  if (e.kind !== 'closing' && e.kind !== 'closing-notice') return true
-  const [p] = await query('SELECT live,token,expires_at FROM projects WHERE id=?', [e.project])
-  return !!p && !!p.live && !!p.token && !closed(p)
+// Closing reminders are rebuilt from the gallery as it is at each attempt, not as it was when queued: the current
+// reminder address (so a corrected address is used on the retry), date, link and file count. A reminder whose gallery
+// is unpublished, closed, has no date any more, or has moved to a different reminder stage is dropped (returns null);
+// the scheduler queues the right one. The stage the email was queued for travels in the message as `stage`.
+type Queued = Mail & { stage?: number, reminded?: string, failed?: string }
+async function rebuild(e: Row): Promise<Queued | null> {
+  const m: Queued = JSON.parse(e.message)
+  if (e.kind !== 'closing' && e.kind !== 'closing-notice') return m
+  const [p] = await query('SELECT p.*,w.name AS studio,w.email AS studio_email,w.accent FROM projects p JOIN workspaces w ON w.id=p.owner WHERE p.id=?', [e.project])
+  if (!p || !p.live || !p.token || p.expires_at == null || closed(p)) return null
+  const queued = m.stage ?? (/tomorrow/.test(m.subject) ? 2 : 1)
+  if (e.kind === 'closing') {
+    if (stage(Number(p.expires_at)) !== queued) return null
+    const to = await clientEmail(p)
+    if (!to) return null
+    const files = (JSON.parse(p.live) as Draft).sections.reduce((n, s) => n + s.items.length, 0)
+    return { ...closingEmail({ to, studio: p.studio, accent: p.accent, title: p.title, day: dayText(p.expires_day), lastDay: queued === 2, link: site() + '/g/' + p.token, downloads: !!p.downloads, files }), fromName: p.studio + ' via Rosette', replyTo: p.studio_email, stage: queued }
+  }
+  return { ...closingNoticeEmail({ to: p.studio_email, title: p.title, client: p.client, day: dayText(p.expires_day), link: site() + '/#project/' + p.id + '/gallery', reminded: m.reminded || '', failed: m.failed || '' }), reminded: m.reminded, failed: m.failed }
+}
+// The studio's "closes tomorrow" note goes once the client's last-day reminder has an outcome: after the provider
+// accepts it, or after it finally fails, so the note never claims a reminder went out that didn't.
+async function noticeAfter(e: Row, m: Queued, outcome: 'sent' | 'failed') {
+  if (e.kind !== 'closing' || m.stage !== 2) return
+  const [w] = await query('SELECT w.email FROM projects p JOIN workspaces w ON w.id=p.owner WHERE p.id=?', [e.project])
+  if (!w?.email) return
+  // Rebuilt from the gallery when it's sent, like the client's reminder; deliverEmails sends it in its next round.
+  await transaction(q => enqueue(q, e.project, 'closing-notice', { to: String(w.email), subject: '', html: '', text: '', ...(outcome === 'sent' ? { reminded: m.to } : { failed: m.to }) } as Queued))
 }
 export async function deliverEmails() {
+  // A second round sends the studio notes queued by the first (they follow the client's last-day reminder).
+  for (let round = 0; round < 2; round++) if (!(await deliverRound())) break
+}
+async function deliverRound() {
   const now = Date.now()
   const due = await query("SELECT id FROM emails WHERE status='queued' AND next_at<=? AND lease<? ORDER BY next_at LIMIT 50", [now, now])
   for (const { id } of due) {
-    // Claimed for two minutes, so a second worker never sends the same email while this one is.
-    const [e] = await query("UPDATE emails SET lease=? WHERE id=? AND status='queued' AND lease<? RETURNING *", [Date.now() + 120000, id, Date.now()])
+    // Claimed for two minutes, so a second worker never sends the same email while this one is. Still being due is part
+    // of the claim: a worker that listed it before another one's failed attempt pushed it back doesn't retry it at once.
+    const [e] = await query("UPDATE emails SET lease=? WHERE id=? AND status='queued' AND lease<? AND next_at<=? RETURNING *", [Date.now() + 120000, id, Date.now(), Date.now()])
     if (!e) continue
-    if (!(await stillWanted(e))) { await query("UPDATE emails SET status='skipped',lease=0 WHERE id=?", [e.id]); continue }
-    const why = await trySend(JSON.parse(e.message) as Mail), attempts = Number(e.attempts) + 1
-    if (!why) await query("UPDATE emails SET status='sent',attempts=?,sent_at=?,lease=0,last_error='' WHERE id=?", [attempts, Date.now(), e.id])
-    else if (attempts >= RETRY_MINUTES.length) await query("UPDATE emails SET status='failed',attempts=?,lease=0,last_error=? WHERE id=?", [attempts, why.slice(0, 500), e.id])
+    const m = await rebuild(e)
+    if (!m) { await query("UPDATE emails SET status='skipped',lease=0,last_error=? WHERE id=?", ['No longer needed: the gallery, its date or its reminder address changed.', e.id]); continue }
+    // Keep the row showing who it's actually going to (the address may have been corrected since it was queued).
+    if (m.to !== e.recipient) await query('UPDATE emails SET recipient=?,message=? WHERE id=?', [m.to, JSON.stringify(m), e.id])
+    const why = await trySend(m), attempts = Number(e.attempts) + 1
+    if (!why) { await query("UPDATE emails SET status='sent',attempts=?,sent_at=?,lease=0,last_error='' WHERE id=?", [attempts, Date.now(), e.id]); await noticeAfter(e, m, 'sent') }
+    else if (attempts >= RETRY_MINUTES.length) { await query("UPDATE emails SET status='failed',attempts=?,lease=0,last_error=? WHERE id=?", [attempts, why.slice(0, 500), e.id]); await noticeAfter(e, m, 'failed') }
     else await query('UPDATE emails SET attempts=?,next_at=?,lease=0,last_error=? WHERE id=?', [attempts, Date.now() + RETRY_MINUTES[attempts - 1] * 60000, why.slice(0, 500), e.id])
   }
+  return due.length
+}
+// Called when a gallery's closing date or reminder address is saved. A new or removed date cancels the reminders still
+// waiting (the scheduler queues fresh ones for the new date); a corrected address alone keeps them and retries now,
+// to the new address.
+export async function reminderSettingsChanged(project: string, dateChanged: boolean) {
+  if (dateChanged) await query("UPDATE emails SET status='skipped',last_error=? WHERE project=? AND kind IN ('closing','closing-notice') AND status='queued'", ['Replaced: the closing date changed.', project])
+  else await query("UPDATE emails SET next_at=? WHERE project=? AND kind='closing' AND status='queued'", [Date.now(), project])
 }
 // The latest emails about a gallery, for the builder: who, and whether they went.
 export async function emailsFor(project: string) {
@@ -210,8 +249,9 @@ export async function sendDueEmails() {
     const to = await clientEmail(p), link = site() + '/g/' + p.token, files = (JSON.parse(p.live) as Draft).sections.reduce((n, s) => n + s.items.length, 0)
     await transaction(async q => {
       if (!(await q('UPDATE projects SET reminded=? WHERE id=? AND reminded=? RETURNING id', [next, p.id, p.reminded])).length) return
-      if (to) await enqueue(q, p.id, 'closing', { ...closingEmail({ to, studio: p.studio, accent: p.accent, title: p.title, day: dayText(p.expires_day), lastDay: next === 2, link, downloads: !!p.downloads, files }), fromName: p.studio + ' via Rosette', replyTo: p.studio_email })
-      if (next === 2) await enqueue(q, p.id, 'closing-notice', closingNoticeEmail({ to: p.studio_email, title: p.title, client: p.client, day: dayText(p.expires_day), link: site() + '/#project/' + p.id + '/gallery', reminded: to }))
+      if (to) await enqueue(q, p.id, 'closing', { ...closingEmail({ to, studio: p.studio, accent: p.accent, title: p.title, day: dayText(p.expires_day), lastDay: next === 2, link, downloads: !!p.downloads, files }), fromName: p.studio + ' via Rosette', replyTo: p.studio_email, stage: next } as Queued)
+      // With no client address, the studio hears now that no reminder went out; otherwise once the client's has an outcome.
+      else if (next === 2) await enqueue(q, p.id, 'closing-notice', closingNoticeEmail({ to: p.studio_email, title: p.title, client: p.client, day: dayText(p.expires_day), link: site() + '/#project/' + p.id + '/gallery', reminded: '' }))
     })
   }
   // Reply digests wait for a quiet spell, so a client hearting 30 photos sends one email, not 30.

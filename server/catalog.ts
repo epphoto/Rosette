@@ -6,7 +6,7 @@ type Query=Parameters<Parameters<typeof transaction>[0]>[0]
 import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
 import * as storage from './storage.ts'
 import { user } from './auth.ts'
-import { closed, emailsFor, expiryFields, heartsFor, liveProject, notesFor, recipients, visitorHearts, visitorId } from './replies.ts'
+import { closed, emailsFor, expiryFields, heartsFor, liveProject, notesFor, recipients, reminderSettingsChanged, visitorHearts, visitorId } from './replies.ts'
 import { availability, kindOf, summarize, type FileLite } from '../client/versions.ts'
 import type { Kind } from '../client/versions.ts'
 
@@ -49,7 +49,7 @@ export async function projects(req:Request,b:Row,id?:string){
   if(!id&&req.method==='GET'){
     // A project with no uploaded cover falls back to a poster frame from its own footage (videos first).
     const ps=await query("SELECT p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,p.published_at,p.expires_at,COUNT(a.id) AS count,(SELECT f.id FROM assets f WHERE f.project=p.id AND f.state='ready' AND f.poster<>'' ORDER BY CASE WHEN f.mime LIKE 'video/%' THEN 0 ELSE 1 END,f.created LIMIT 1) AS poster_id FROM projects p LEFT JOIN assets a ON a.project=p.id AND a.state<>? WHERE p.owner=? GROUP BY p.id,p.title,p.client,p.client_id,p.date,p.cover,p.live,p.draft,p.token,p.downloads,p.updated,p.published_at,p.expires_at ORDER BY p.updated DESC",['uploading',w.id])
-    const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
+    const [stats]=await query("SELECT COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes ELSE 0 END),0) AS used,COUNT(CASE WHEN a.state='uploading' THEN 1 END) AS pending FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?",[w.id])
     const assets=await query('SELECT a.id,a.project,a.mime,a.filename,a.state FROM assets a JOIN projects p ON p.id=a.project WHERE p.owner=?',[w.id])
     const kinds=kindMap(assets),byProject=new Map<string,FileLite[]>()
     for(const a of assets){const list=byProject.get(String(a.project))||[];list.push({id:String(a.id),mime:String(a.mime||''),name:String(a.filename||''),state:String(a.state)});byProject.set(String(a.project),list)}
@@ -130,13 +130,15 @@ export async function ownerFile(id:string,owner:string){
   if(!a)fail(404,'File unavailable.')
   return a
 }
-// Storage usage for the sidebar's Storage panel, in one query. "Stored" uses the same rule as the sidebar total
-// (finished files plus their previews and posters); "reserved" is uploads still in progress, which the upload
+// Storage usage for the sidebar's Storage panel, in one query. A plan counts the files a studio uploads (originals) and
+// nothing else: the viewing previews and posters Rosette makes from them are Rosette's cost, so encoding a film can never
+// push a studio past its limit after the upload was admitted. The upload check, this meter and the sidebar total all use
+// that rule. "Stored" is finished originals; "reserved" is uploads still in progress, which the upload
 // limit already counts, so "left" matches what the next upload will be allowed. Each file belongs to one project
 // and galleries only reference files, so nothing is counted twice.
 export async function storageUsage(req:Request){
   const w=await user(req)
-  const rows=await query("SELECT p.id,p.title,p.client,COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS stored,COALESCE(SUM(CASE WHEN a.state='uploading' THEN a.bytes+a.derivative_bytes ELSE 0 END),0) AS reserved,COUNT(CASE WHEN a.state<>'uploading' THEN 1 END) AS files FROM projects p LEFT JOIN assets a ON a.project=p.id WHERE p.owner=? GROUP BY p.id,p.title,p.client",[w.id])
+  const rows=await query("SELECT p.id,p.title,p.client,COALESCE(SUM(CASE WHEN a.state<>'uploading' THEN a.bytes ELSE 0 END),0) AS stored,COALESCE(SUM(CASE WHEN a.state='uploading' THEN a.bytes ELSE 0 END),0) AS reserved,COUNT(CASE WHEN a.state<>'uploading' THEN 1 END) AS files FROM projects p LEFT JOIN assets a ON a.project=p.id WHERE p.owner=? GROUP BY p.id,p.title,p.client",[w.id])
   const projects=rows.map(r=>({id:r.id,title:r.title,client:r.client,bytes:Number(r.stored),files:Number(r.files)}))
   const used=projects.reduce((n,p)=>n+p.bytes,0),reserved=rows.reduce((n,r)=>n+Number(r.reserved),0),limit=storageLimit()
   return json({used,reserved,limit,left:limit?Math.max(0,limit-used-reserved):null,projects:projects.filter(p=>p.bytes>0).sort((a,b)=>b.bytes-a.bytes||a.title.localeCompare(b.title)),emptyProjects:projects.filter(p=>!p.bytes).length})
@@ -148,7 +150,7 @@ export async function reserveWithinLimit(q:Query,owner:string,adding:number){
   const cap=storageLimit()
   if(!cap)return
   await q(cloud?'SELECT id FROM workspaces WHERE id=? FOR UPDATE':'SELECT id FROM workspaces WHERE id=?',[owner])
-  const [u]=await q('SELECT COALESCE(SUM(a.bytes+a.derivative_bytes),0) AS used FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?',[owner])
+  const [u]=await q('SELECT COALESCE(SUM(a.bytes),0) AS used FROM assets a JOIN projects p ON a.project=p.id WHERE p.owner=?',[owner])
   const left=Math.max(0,cap-Number(u.used))
   if(adding>left)fail(409,'This file is '+sizeLabel(adding)+' and your studio has '+sizeLabel(left)+' of its '+sizeLabel(cap)+' left. Delete files you no longer need to make room.')
 }
@@ -293,11 +295,12 @@ export async function editorial(p:Row,action:string,b:Row){
     // Changing only the reminder address keeps track of what was already sent, so nobody gets the same email twice.
     const reminded=e.day&&e.day===p.expires_day?Number(p.reminded):e.reminded
     await query('UPDATE projects SET expires_at=?,expires_day=?,reminder_email=?,reminded=? WHERE id=?',[e.at,e.day,e.email,reminded,p.id])
+    await reminderSettingsChanged(p.id,e.day!==p.expires_day)
   }else if(action==='downloads'){
     if(typeof b.enabled!=='boolean')fail(400,'Set a download preference.')
     if(!b.enabled&&p.live){
       const stuck=await unreachable(p.id,JSON.parse(p.live),false)
-      if(stuck.length)fail(409,'Your client can only download '+names(stuck)+': '+(stuck.length===1?'it has':'they have')+' no preview to view. Remove '+(stuck.length===1?'it':'them')+' from the gallery and publish before turning downloads off.')
+      if(stuck.length)fail(409,unreachableMessage(stuck,false))
     }
     await query('UPDATE projects SET downloads=? WHERE id=?',[b.enabled?1:0,p.id])
   }else if(action==='draft'||action==='publish'){
@@ -305,11 +308,13 @@ export async function editorial(p:Row,action:string,b:Row){
     if(action==='publish'&&!draft.sections.some(s=>s.items.length))fail(400,'Select at least one gallery item.')
     if(action==='publish'){
       const stuck=await unreachable(p.id,draft,!!p.downloads)
-      if(stuck.length)fail(400,'Your client couldn’t open '+names(stuck)+': '+(stuck.length===1?'it has':'they have')+(p.downloads?' no preview, and the original couldn’t be read.':' no preview and downloads are off. Turn on downloads or remove '+(stuck.length===1?'it':'them')+' from the gallery.'))
+      if(stuck.length)fail(400,unreachableMessage(stuck,true))
     }
     const publish=action==='publish'
     const changed=await query('UPDATE projects SET draft=?,revision=revision+1,updated=?'+(publish?',live=?,token=COALESCE(token,?),delivered_at=COALESCE(delivered_at,?),published_at=?':'')+' WHERE id=? AND revision=? RETURNING id',[value,Date.now(),...(publish?[value,opaque(),Date.now(),Date.now()]:[]),p.id,Number.isInteger(b.revision)?b.revision:-1])
     if(!changed.length)fail(409,'This gallery changed in another window. Reload before saving.')
+    // The first publication is recorded on its own, so it still counts in analytics after the project is deleted.
+    if(publish)await query('INSERT INTO deliveries(project,owner,delivered_at) SELECT id,owner,delivered_at FROM projects WHERE id=? AND delivered_at IS NOT NULL ON CONFLICT(project) DO NOTHING',[p.id])
   }else if(action==='unpublish'){
     await query('UPDATE projects SET live=NULL,token=NULL,revision=revision+1 WHERE id=?',[p.id])
   }else if(action==='rotate'){
@@ -317,14 +322,21 @@ export async function editorial(p:Row,action:string,b:Row){
   }else fail(404,'Action unavailable.')
   return json(await projectDetail((await query('SELECT * FROM projects WHERE id=?',[p.id]))[0]))
 }
-// Gallery items the client couldn't open: no preview to view (not a photo or video, or its preview failed) and no
-// download to fall back on. A photo or video still being prepared counts as viewable: its preview is on the way.
+// Gallery items the client couldn't open with downloads off: no finished preview to view. A file whose preview is still
+// being prepared counts too, because preparing can fail (a video that won't encode) and the client would be left with
+// nothing; those are listed in `preparing` so the creator is told to wait rather than to remove them.
 async function unreachable(project:string,d:Draft,downloads:boolean){
-  if(downloads)return []
+  if(downloads)return Object.assign([] as string[],{preparing:[] as string[]})
   const ids=new Set(d.sections.flatMap(s=>s.items))
-  const rows=await query("SELECT id,filename,mime,state,preview,poster FROM assets WHERE project=?",[project])
-  const media=(a:Row)=>/^(video|image)\//.test(a.mime)||/\.(mp4|mov|mxf|mkv|webm|avi|m4v|mts|m2ts|jpe?g|png|webp|heic|avif)$/i.test(a.filename)
-  return rows.filter(a=>ids.has(a.id)&&!(a.state==='ready'&&(a.preview||a.poster))&&!(a.state==='processing'&&media(a))).map(a=>String(a.filename))
+  const rows=(await query("SELECT id,filename,mime,state,preview,poster FROM assets WHERE project=?",[project])).filter(a=>ids.has(a.id)&&!(a.state==='ready'&&(a.preview||a.poster)))
+  return Object.assign(rows.map(a=>String(a.filename)),{preparing:rows.filter(a=>a.state==='processing'||a.state==='uploading').map(a=>String(a.filename))})
+}
+// The message for a blocked publish or downloads change, naming the files and what to do about each kind.
+function unreachableMessage(stuck:string[]&{preparing:string[]},publishing:boolean){
+  const prep=new Set(stuck.preparing),broken=stuck.filter(n=>!prep.has(n)),parts:string[]=[]
+  if(stuck.preparing.length)parts.push(names(stuck.preparing)+(stuck.preparing.length===1?' is':' are')+' still being prepared for viewing. With downloads off, '+(stuck.preparing.length===1?'it':'they')+' must be ready first. Wait a moment and try again, or turn on downloads.')
+  if(broken.length)parts.push(names(broken)+(broken.length===1?' has':' have')+' no preview to view. '+(publishing?'Turn on downloads or remove '+(broken.length===1?'it':'them')+' from the gallery.':'Remove '+(broken.length===1?'it':'them')+' from the gallery and publish before turning downloads off.'))
+  return 'Your client couldn’t open everything. '+parts.join(' ')
 }
 const names=(list:string[])=>list.slice(0,3).map(n=>'“'+n+'”').join(', ')+(list.length>3?' and '+(list.length-3)+' more':'')
 export async function gallery(token:string,preview?:Row,visitor=''){

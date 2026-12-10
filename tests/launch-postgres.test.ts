@@ -63,8 +63,12 @@ test('pre-launch fixes on PostgreSQL', { skip: !url && 'Set TEST_DATABASE_URL to
     assert.deepEqual(await heartsFor(project), [asset]); assert.deepEqual(await visitorHearts(project, 'b'), [asset])
     assert.equal((await query('SELECT visitor FROM hearts WHERE project=?', [project])).length, 2)
   })
-  await t.test('deleting the project removes its queued emails with it', async () => {
+  await t.test('deleting the project removes its queued emails but keeps its first publication', async () => {
+    await query('UPDATE projects SET delivered_at=? WHERE id=?', [Date.now(), project])
+    const record = () => query('INSERT INTO deliveries(project,owner,delivered_at) SELECT id,owner,delivered_at FROM projects WHERE id=? AND delivered_at IS NOT NULL ON CONFLICT(project) DO NOTHING', [project])
+    await Promise.all([record(), record()])
     await query('DELETE FROM assets WHERE project=?', [project]); await query('DELETE FROM projects WHERE id=?', [project])
     assert.equal((await query('SELECT id FROM emails WHERE project=?', [project])).length, 0)
+    assert.equal((await query('SELECT project FROM deliveries WHERE project=?', [project])).length, 1, 'recorded once, and kept')
   })
 })

@@ -76,6 +76,8 @@ test('CRM: inquiry to booking to gallery, duplicate booking, and workspace isola
   const { url } = await ok(request('/api/files/' + init.id + '/part', 'POST', A, { number: 1 }))
   assert.equal((await handle(new Request(new URL(url, 'http://localhost:3000'), { method: 'PUT', body: new Uint8Array(data) }))).status, 200)
   await ok(request('/api/files/' + init.id + '/finish', 'POST', A, {}))
+  // Not a real film, so it never gets a preview: the client gets it as a download.
+  await ok(request('/api/projects/' + projectId + '/downloads', 'POST', A, { enabled: true }))
   const before = await ok(request('/api/projects/' + projectId, 'GET', A))
   const published = await ok(request('/api/projects/' + projectId + '/publish', 'POST', A, { revision: before.revision, draft: { message: 'Enjoy', featured: '', sections: [{ name: 'Film', items: [init.id] }] } }))
 

@@ -1,6 +1,7 @@
 // The sample studio behind /demo: Rosette's real screens reading a recorded snapshot (public/demo/studio.json,
 // made by scripts/demo) instead of the API. Nothing reaches the server and nothing is saved.
 import { ApiError, demoMedia } from './ui.ts'
+import { availability, kindOf, summarize, type Kind } from './versions.ts'
 
 type Snapshot = { captured: string, wideCalendar: string, media: Record<string, Record<string, string>>, responses: Record<string, any> }
 export const DEMO_NOTE = 'That part of the sample studio is view-only. Gallery edits and chart markers stay for this visit. Join the waiting list for your own workspace.'
@@ -36,13 +37,25 @@ function load() {
     const days = Math.round((local - Date.parse(s.captured)) / DAY)
     for (const [id, kinds] of Object.entries(s.media)) demoMedia[id] = kinds
     const responses = shift(s.responses, days), e = edits()
-    for (const [id, draft] of Object.entries(e.drafts)) if (responses['projects/' + id]) { responses['projects/' + id].draft = draft; responses['projects/' + id].revision = (responses['projects/' + id].revision || 0) + 1 }
+    for (const [id, draft] of Object.entries(e.drafts)) if (responses['projects/' + id]) { responses['projects/' + id].draft = draft; responses['projects/' + id].revision = (responses['projects/' + id].revision || 0) + 1; relist(responses, id) }
     if (e.markers) responses['crm/markers'] = { markers: e.markers }
     return { ...s, responses }
   }).catch(() => { ready = null; throw new ApiError(0, 'The sample studio couldn’t load. Check your connection and try again.') })
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+
+// The Galleries list and Overview read the project list's summary ("0 files added · 5 photos available"). After the
+// visitor edits a draft, it's worked out again from that draft the way the server's projectView does, so the list
+// agrees with the builder.
+function relist(r: Record<string, any>, id: string) {
+  const p = r['projects/' + id], row = r['projects']?.projects?.find((x: { id: string }) => x.id === id)
+  if (!p || !row) return
+  const files = (p.files || []).map((f: any) => ({ id: f.id, mime: f.mime || '', name: f.name || '', state: f.state }))
+  const kinds = new Map<string, Kind>(files.map((f: any) => [f.id, kindOf(f.mime, f.name)]))
+  const summary = summarize(p.live || null, p.draft, i => kinds.get(i) || 'file'), placed = new Set<string>(p.draft.sections.flatMap((s: { items: string[] }) => s.items))
+  Object.assign(row, { summary, pending: summary.pending, available: availability(files, placed), items: p.draft.sections.reduce((n: number, s: { items: string[] }) => n + s.items.length, 0) })
+}
 
 // "Preview as client": built from the project's current draft, so it shows the visitor's own edits (any files added,
 // a new welcome message), the same way the real preview reads the saved draft.
@@ -87,6 +100,7 @@ export async function demoApi(path: string, method: string, payload: any) {
     const p = r['projects/' + draft[1]]
     p.draft = { ...p.draft, ...payload.draft }; p.revision = (p.revision || 0) + 1
     const e = edits(); e.drafts[draft[1]] = p.draft; keep(e)
+    relist(r, draft[1])
     return copy(p)
   }
   // Chart markers can be added and removed for the visit.

@@ -4,8 +4,8 @@
 // addresses can sign up, sign in or keep using a session; everyone else is pointed to the waiting list.
 // Removing an address locks that tester out on their next request. Unset it at launch to open sign-up.
 //
-// STORAGE_LIMIT_GB: the most each studio can store, counting original uploads, the playback copies and
-// previews Rosette makes, and uploads still in progress. Defaults to 50; set 0 for no limit.
+// STORAGE_LIMIT_GB: the most each studio can store, counting the files it uploads (originals) and uploads still in
+// progress. The playback copies and previews Rosette makes don't count. Defaults to 50; set 0 for no limit.
 import { fail } from './util.ts'
 
 const list = () => new Set((process.env.BETA_EMAILS || '').toLowerCase().split(/[\s,;]+/).filter(Boolean))

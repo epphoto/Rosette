@@ -513,7 +513,7 @@ async function stats(w: Row, days = STATS_DAYS) {
   const [booked, inquiries, delivered, [prefs], currency] = await Promise.all([
     query("SELECT booked_at,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
     query('SELECT created,stage FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
-    query('SELECT delivered_at FROM projects WHERE owner=? AND delivered_at>=?', [w.id, since]),
+    query('SELECT delivered_at FROM deliveries WHERE owner=? AND delivered_at>=?', [w.id, since]),
     query('SELECT overview_widgets FROM workspaces WHERE id=?', [w.id]),
     mainCurrency(w.id),
   ])

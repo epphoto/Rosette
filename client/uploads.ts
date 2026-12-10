@@ -1,5 +1,5 @@
 import { api, bytes, esc, icon, message } from './ui.ts'
-type Task={key:string;project:string;folder:string;file:File;loaded:number;status:string;error:string;paused:boolean;xhr?:XMLHttpRequest;asset?:string;cancelled?:boolean}
+type Task={key:string;project:string;folder:string;file:File;loaded:number;status:string;error:string;paused:boolean;xhr?:XMLHttpRequest;asset?:string;cancelled?:boolean;starting?:Promise<{id:string,done:boolean}>}
 export const tasks:Task[]=[]
 let running=0
 export let onComplete=(_project:string)=>{}
@@ -39,8 +39,11 @@ async function run(t:Task){
     const identity=await fingerprint(t)
     if(t.paused)throw Error('Upload paused.')
     t.status='Uploading';t.loaded=0;paint()
-    const init=await api('projects/'+t.project+'/upload','POST',{name:file.name,mime:file.type,bytes:file.size,folder:t.folder,fingerprint:identity})
+    // Kept on the task so a Cancel pressed while the server is still reserving space can wait for the upload's id.
+    t.starting=api('projects/'+t.project+'/upload','POST',{name:file.name,mime:file.type,bytes:file.size,folder:t.folder,fingerprint:identity})
+    const init=await t.starting as any
     t.asset=init.id
+    if(t.cancelled)throw Error('Upload cancelled.')
     const done=new Set<number>(init.parts),count=Math.ceil(file.size/init.partSize)
     let committed=0
     for(const n of done)committed+=Math.min(init.partSize,file.size-(n-1)*init.partSize)
@@ -90,12 +93,18 @@ export function taskClick(key:string){
 // Cancel for good: stop the transfer, drop it from the queue and delete the server's incomplete upload (its saved parts
 // and the storage it reserved). Resolves false if the server couldn't delete it; the file then still shows as
 // incomplete in its folder, where it can be cancelled again.
+// If Cancel comes while the server is still reserving space, it waits for that answer and then deletes the reservation,
+// so "Upload cancelled" is only said once the space is free. A file the server already had complete is left alone.
 export async function cancelTask(key:string){
   const t=tasks.find(x=>x.key===key);if(!t)return true
   t.cancelled=true;t.paused=true;t.xhr?.abort()
-  tasks.splice(tasks.indexOf(t),1);paint()
-  if(!t.asset)return true
-  try{await api('files/'+t.asset+'/delete','POST',{});onComplete(t.project);return true}catch{return false}
+  t.status='Cancelling';t.error='';paint()
+  const drop=()=>{const i=tasks.indexOf(t);if(i>=0)tasks.splice(i,1);paint()}
+  let id=t.asset
+  if(!id&&t.starting){const init=await t.starting.catch(()=>null);if(init&&!init.done)id=init.id}
+  if(!id){drop();return true}
+  try{await api('files/'+id+'/delete','POST',{});drop();onComplete(t.project);return true}
+  catch{drop();return false}
 }
 // The file list's own Cancel (an incomplete upload with no transfer running, or one that is): stop any transfer of it.
 export function forgetAsset(asset:string){const t=tasks.find(x=>x.asset===asset);if(t){t.cancelled=true;t.paused=true;t.xhr?.abort();tasks.splice(tasks.indexOf(t),1);paint()}}

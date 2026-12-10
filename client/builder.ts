@@ -43,9 +43,11 @@ export function builder(root:HTMLElement,p:Detail,review=false){
   const announce=(text:string)=>{const el=root.querySelector('[data-announce]');if(el){el.textContent='';setTimeout(()=>{el.textContent=text},30)}}
   const sectionControls=(i:number)=>'<span class="order-controls"><button class="icon" data-i="'+i+'" data-do="up" aria-label="Move section '+esc(draft.sections[i].name)+' up" '+(i===0?'disabled':'')+'>'+icon('up',15)+'</button><button class="icon" data-i="'+i+'" data-do="down" aria-label="Move section '+esc(draft.sections[i].name)+' down" '+(i===draft.sections.length-1?'disabled':'')+'>'+icon('down',15)+'</button><button class="icon" data-i="'+i+'" data-do="remove" aria-label="Remove section '+esc(draft.sections[i].name)+'">'+icon('close',15)+'</button></span>'
   // One tile per item: the poster frame is the item. Controls sit on the tile; arrows and "Move to" are the keyboard path for drag.
+  // With downloads off, a file needs a finished preview for the client to see it at all (the server refuses to publish otherwise).
+  function notViewable(f:ReturnType<typeof file>){return !!f&&!p.downloads&&!(f.state==='ready'&&(f.preview||f.poster))}
   function tile(id:string,i:number,j:number){
     const f=file(id),len=draft.sections[i].items.length,featured=draft.featured===id,cover=draft.coverFile===id,name=esc(f?.name||'Missing file')
-    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(p.hearts?.includes(id)?'<span class="tile-loved" title="Your client loved this">'+icon('heart',12)+'</span>':'')+(featured||cover?'<span class="tile-badge">'+(featured&&cover?'Featured · Cover':featured?'Featured film':'Cover')+'</span>':'')+'</div>'+
+    return '<li class="tile'+(featured?' is-featured':'')+(isVertical(f)?' is-vertical':'')+'" draggable="true" data-drag-i="'+i+'" data-drag-j="'+j+'"><div class="tile-art">'+thumb(f)+(isVideo(f)?'<span class="tile-kind">'+icon('play',10)+(isVertical(f)?'Vertical':'Video')+'</span>':'')+(notViewable(f)?(f!.state==='processing'?'<span class="tile-attention" title="Preview still being prepared. With downloads off, wait for it before publishing">Preparing…</span>':'<span class="tile-attention" title="No preview: turn on downloads or remove this file">No preview</span>'):'')+(p.hearts?.includes(id)?'<span class="tile-loved" title="Your client loved this">'+icon('heart',12)+'</span>':'')+(featured||cover?'<span class="tile-badge">'+(featured&&cover?'Featured · Cover':featured?'Featured film':'Cover')+'</span>':'')+'</div>'+
       '<div class="tile-meta"><b title="'+name+'">'+name+'</b><span class="tile-tools">'+
       (isVideo(f)?'<button class="icon" data-feature="'+esc(id)+'" aria-pressed="'+featured+'" aria-label="'+(featured?'Featured film. Click to unset':'Make '+name+' the featured film')+'" title="'+(featured?'Featured film':'Make featured film')+'">'+icon('flag',14)+'</button>':'')+
       (f?.poster?'<button class="icon" data-cover="'+esc(id)+'" aria-pressed="'+cover+'" aria-label="'+(cover?'Cover photo. Click to unset':'Use '+name+' as the cover photo')+'" title="'+(cover?'Cover photo':'Use as cover')+'">'+icon('image',14)+'</button>':'')+
@@ -165,7 +167,8 @@ export function builder(root:HTMLElement,p:Detail,review=false){
   }
   const publishedText=()=>p.publishedAt?'Changes published '+new Date(p.publishedAt).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.':''
   const upToDate=()=>p.published&&!dirty&&same(p.live,draft)
-  const publishHint=()=>!itemCount()?'Add at least one file to a section to publish.':upToDate()?'Nothing new to publish.':!p.downloads?'Downloads are off: your client can watch but not download originals.':''
+  const waiting=()=>draft.sections.flatMap(s=>s.items).map(file).filter(notViewable).length
+  const publishHint=()=>!itemCount()?'Add at least one file to a section to publish.':upToDate()?'Nothing new to publish.':!p.downloads&&waiting()?(waiting()===1?'One file is':waiting()+' files are')+' marked in the sections: with downloads off, every file needs a finished preview before you publish.':!p.downloads?'Downloads are off: your client can watch but not download originals.':''
   let focusAfter=''
   // The phone bar: status and what the link opens, then the one action for now (publish, or copy an up-to-date link).
   function barHTML(){

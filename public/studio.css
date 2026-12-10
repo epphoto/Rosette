@@ -2384,3 +2384,6 @@ html[data-theme=dark] .home-sky{background:var(--bg)}
 .reminder-status{display:block;margin-top:4px}
 .reminder-status.warn{color:var(--brand-text)}
 .ov-other{display:block;margin-top:2px}
+
+/* Builder: a file the client couldn't see with downloads off (preview preparing or missing). */
+.tile-attention{position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:.7rem;font-weight:600;background:#fff;color:var(--brand);box-shadow:0 0 0 1px var(--brand)}

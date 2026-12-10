@@ -71,7 +71,8 @@ test('two creator workspaces, a signed-out client, and private media lifecycle',
     assert.equal(project.title,'Coast Run');assert.equal(project.client,'Westward')
     assert.equal(project.files.find((x:any)=>x.id===raw).folder,'Archive')
     const originals=project.files.reduce((n:number,x:any)=>n+x.bytes,0)
-    assert.ok(canEncode?overview.used>originals:overview.used===originals)
+    // Plans count originals only: encoding previews never adds to a studio's storage.
+    assert.equal(overview.used,originals)
     assert.equal((await ok(request('/api/projects','GET',B))).workspace.name,'North Studio')
   })
   const draft={message:'Your films are ready.',featured:f,sections:[{name:'Highlight Film',items:[f]},{name:'Social Clips',items:[s2,s]}]}

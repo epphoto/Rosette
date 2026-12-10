@@ -53,9 +53,12 @@ export function closingEmail(o: { to: string, studio: string, accent: string, ti
 }
 
 // To the creator, alongside the client's last-day reminder.
-export function closingNoticeEmail(o: { to: string, title: string, client: string, day: string, link: string, reminded: string }): Mail {
+// reminded: the address the provider accepted the client's reminder for. failed: the address it couldn't be delivered to.
+export function closingNoticeEmail(o: { to: string, title: string, client: string, day: string, link: string, reminded: string, failed?: string }): Mail {
   const subject = o.title + ' closes tomorrow'
-  const who = o.reminded ? 'We sent ' + o.reminded + ' a last reminder to download their files.' : 'There’s no client email on this gallery, so no reminder went out. Send them a note if they still need their files.'
+  const who = o.reminded ? 'We sent ' + o.reminded + ' a last reminder to download their files.'
+    : o.failed ? 'We couldn’t deliver the last reminder to ' + o.failed + '. Send them a note if they still need their files.'
+    : 'There’s no client email on this gallery, so no reminder went out. Send them a note if they still need their files.'
   const text = ['Your gallery "' + o.title + '"' + (o.client ? ' for ' + o.client : '') + ' closes tomorrow, ' + o.day + '.', '', who, '', 'Need more time? Change the date in the gallery builder: ' + o.link].join('\n')
   const html = layout({
     subject, preheader: who, brand: rosette,

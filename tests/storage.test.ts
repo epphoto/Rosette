@@ -31,7 +31,7 @@ test('Storage usage: totals match the sidebar, largest project first, in-progres
   const empty = await ok(request('/api/storage', 'GET', A))
   assert.deepEqual(empty, { used: 0, reserved: 0, limit: GB, left: GB, projects: [], emptyProjects: 0 })
 
-  // Several projects of different sizes, files in more than one folder, previews counted, one upload in progress.
+  // Several projects of different sizes, files in more than one folder, previews not counted (plans count originals only), one upload in progress.
   const small = await project(A, 'Menu stills'), big = await project(A, 'Wedding film'), mid = await project(A, 'Brand film')
   await project(A, 'Not started')
   await file(small, 4 * MB)
@@ -44,17 +44,17 @@ test('Storage usage: totals match the sidebar, largest project first, in-progres
   await ok(request('/api/projects/' + big + '/publish', 'POST', A, { revision: detail.revision, draft: { ...detail.draft, sections: [{ name: 'Highlight Film', items: [ready.id] }, { name: 'Social Clips', items: [] }] } }))
 
   const u = await ok(request('/api/storage', 'GET', A))
-  assert.equal(u.used, 614 * MB)
+  assert.equal(u.used, 594 * MB)
   assert.equal(u.reserved, 50 * MB)
-  assert.equal(u.left, GB - 664 * MB)
-  assert.deepEqual(u.projects.map((p: any) => [p.title, p.bytes, p.files]), [['Wedding film', 520 * MB, 2], ['Brand film', 90 * MB, 1], ['Menu stills', 4 * MB, 1]])
+  assert.equal(u.left, GB - 644 * MB)
+  assert.deepEqual(u.projects.map((p: any) => [p.title, p.bytes, p.files]), [['Wedding film', 500 * MB, 2], ['Brand film', 90 * MB, 1], ['Menu stills', 4 * MB, 1]])
   assert.equal(u.emptyProjects, 1)
   // Same "used" as the sidebar total.
   assert.equal((await ok(request('/api/projects', 'GET', A))).used, u.used)
 
   // Near the limit; never negative past it.
   await file(small, 300 * MB)
-  assert.equal((await ok(request('/api/storage', 'GET', A))).left, GB - 964 * MB)
+  assert.equal((await ok(request('/api/storage', 'GET', A))).left, GB - 944 * MB)
   await file(small, 200 * MB)
   assert.equal((await ok(request('/api/storage', 'GET', A))).left, 0)
 
