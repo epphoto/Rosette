@@ -2384,3 +2384,8 @@ html[data-theme=dark] .home-sky{background:var(--bg)}
 .reminder-status{display:block;margin-top:4px}
 .reminder-status.warn{color:var(--brand-text)}
 .ov-other{display:block;margin-top:2px}
+
+/* Homepage and waitlist headline: one sentence that says what Rosette does, sized as a statement rather than a slogan. */
+.sky-hero h1.sky-statement,.wl-sky h1.sky-statement{font-size:clamp(1.9rem,min(3.7vw,6.4vh),3.35rem);line-height:1.1;letter-spacing:-.04em;max-width:25ch;margin-inline:auto;text-wrap:balance}
+.sky-hero h1.sky-statement + .home-actions,.wl-sky h1.sky-statement + .wl-signup{margin-top:clamp(22px,3.6vh,36px)}
+@media(max-width:760px){.sky-hero h1.sky-statement,.wl-sky h1.sky-statement{font-size:clamp(1.85rem,7.6vw,2.6rem);max-width:none}}
