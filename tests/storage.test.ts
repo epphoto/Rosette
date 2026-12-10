@@ -22,8 +22,8 @@ test('Storage usage: totals match the sidebar, largest project first, in-progres
   }
   const project = async (cookie: string, title: string) => (await ok(request('/api/projects', 'POST', cookie, { title, client: title + ' client', date: '', cover: '' }), 201)).id
   const file = (projectId: string, bytes: number, state = 'ready', derivative = 0, folder = 'Footage') => query(
-    'INSERT INTO assets(id,project,filename,bytes,mime,folder,object_key,upload_id,part_size,fingerprint,state,derivative_bytes,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    [randomUUID(), projectId, 'clip.mp4', bytes, 'video/mp4', folder, randomUUID(), '', 0, randomUUID().replace(/-/g, '').padEnd(64, '0'), state, derivative, Date.now()])
+    'INSERT INTO assets(id,project,filename,bytes,mime,folder,object_key,upload_id,part_size,fingerprint,state,derivative_bytes,preview,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [randomUUID(), projectId, 'clip.mp4', bytes, 'video/mp4', folder, randomUUID(), '', 0, randomUUID().replace(/-/g, '').padEnd(64, '0'), state, derivative, state === 'ready' ? 'preview.mp4' : '', Date.now()])
   const MB = 1024 ** 2, GB = 1024 ** 3
   const A = await signup('a@storage.example', 'Westward Studio'), B = await signup('b@storage.example', 'North Studio')
 

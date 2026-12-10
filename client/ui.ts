@@ -1,9 +1,11 @@
 import type { Availability, Summary } from './versions.ts'
 export interface Asset {id:string;name:string;bytes:number;mime:string;folder:string;state:string;width:number;height:number;originalWidth?:number;originalHeight?:number;duration:number;poster:boolean;preview:boolean}
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
-export interface Project {id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;available:Availability;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
+export interface Project {closed:boolean;id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;available:Availability;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Note {id:string;reaction:string;label:string;message:string;name:string;created:number}
-export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string;reminderTo:string}
+export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string;reminderTo:string;recipients:{name:string,email:string}[];emails:EmailStatus[];closed:boolean}
+// The latest emails Rosette sent (or is still trying to send) about this gallery.
+export interface EmailStatus {kind:string;to:string;status:'queued'|'retrying'|'sent'|'failed'|'skipped';attempts:number;at:number;error:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
 export interface Studio {workspace:Workspace;projects:Project[];used:number;limit:number;pending:number}
 export interface Gallery extends Draft {title:string;date:string;cover:string;workspace:Workspace;downloads:boolean;files:Asset[];expires?:string;hearts?:string[];published?:boolean;pending?:boolean;liveCount?:number}

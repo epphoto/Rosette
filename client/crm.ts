@@ -12,7 +12,7 @@ interface ClientRow extends Client { contacts: Contact[], openJobs: number, jobs
 interface Job { id: string, client: string, clientName: string, contact: string, contactName: string, title: string, service: string, source: string, notes: string, inquiry: string, inquiryDate: string, value: number, currency: string, shootDate: string, stage: string, lostReason: string, project: string, bookedAt: number, created: number, updated: number, next?: Next }
 interface Followup { id: string, client: string, clientName: string, opportunity: string, opportunityTitle: string, action: string, due: string, doneAt: number }
 interface Activity { id: string, client: string, opportunity: string, opportunityTitle: string, kind: string, body: string, authorName: string, created: number }
-interface LinkedProject { id: string, title: string, clientText: string, date: string, published: boolean, token: string, updated: number }
+interface LinkedProject { id: string, title: string, clientText: string, date: string, published: boolean, closed: boolean, token: string, updated: number }
 
 const STAGES: [string, string][] = [['new', 'New inquiry'], ['conversation', 'In conversation'], ['proposal', 'Proposal sent'], ['booked', 'Booked'], ['lost', 'Lost']]
 const stageName = (s: string) => STAGES.find(x => x[0] === s)?.[1] || s
@@ -277,9 +277,9 @@ async function bookJob(job: Job, cancelled: () => void = () => { }) {
 }
 function newProjectBooking(job: Job, cancelled: () => void) {
   let saved = false
-  const d = projectForm(null, id => { saved = true; notify('Booked. Your project is ready for footage.'); location.hash = 'project/' + id + '/files' }, {
-    heading: 'Book & create project', button: 'Book & create project',
-    note: 'Saving marks “' + job.title + '” as Booked and links the new project to ' + job.clientName + '.',
+  const d = projectForm(null, id => { saved = true; notify(job.stage === 'booked' ? 'Project created for this booking.' : 'Booked. Your project is ready for footage.'); location.hash = 'project/' + id + '/files' }, {
+    heading: job.stage === 'booked' ? 'Create project' : 'Book & create project', button: job.stage === 'booked' ? 'Create project' : 'Book & create project',
+    note: job.stage === 'booked' ? 'The new project is linked to “' + job.title + '”, which stays booked from its original date.' : 'Saving marks “' + job.title + '” as Booked and links the new project to ' + job.clientName + '.',
     prefill: { title: job.title, client: job.clientName, date: job.shootDate },
     submit: async payload => (await api<{ project: string }>('crm/opportunities/' + job.id + '/book', 'POST', payload)).project
   })
@@ -326,7 +326,8 @@ function followupPanel(list: Followup[], showClient: boolean) {
   const open = list.filter(f => !f.doneAt)
   return '<h2>Next follow-up</h2>' + (open.length ? '<ul class="tasks compact">' + open.map(f => followupRow(f, showClient)).join('') + '</ul>' : '<p class="quiet small-quiet">Nothing scheduled.</p>')
 }
-const galleryState = (p: LinkedProject) => p.published
+const galleryState = (p: LinkedProject) => p.closed ? '<span class="status closed">Gallery closed</span>'
+  : p.published
   ? '<span class="status live">Gallery published</span><a class="textlink" href="/g/' + esc(p.token) + '" target="_blank" rel="noopener">Open client link</a>'
   : '<span class="status">Gallery not published</span>'
 function projectCard(p: LinkedProject) {
@@ -363,7 +364,8 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
   // The reply task the combined action completes: the earliest open "Reply…" follow-up on this job, named on the button's note.
   const replyTask = d.followups.filter(f => !f.doneAt && /^reply/i.test(f.action)).sort((a, b) => a.due.localeCompare(b.due))[0]
   // Booking grows more prominent as the job gets closer to it: secondary while the inquiry is new, primary from Proposal sent.
-  const book = canBook ? '<button class="' + (early ? 'secondary' : 'primary') + '" data-book>' + icon('check', 16) + 'Book & create project</button>' : ''
+  // A booked job without a project (its project was deleted) only needs a new project; it stays booked as it was.
+  const book = canBook ? '<button class="' + (early ? 'secondary' : 'primary') + '" data-book>' + icon(j.stage === 'booked' ? 'plus' : 'check', 16) + (j.stage === 'booked' ? 'Create project' : 'Book & create project') + '</button>' : ''
   root.innerHTML = '<div class="project-back"><a href="#crm/pipeline">' + icon('columns', 15) + 'Pipeline</a></div>' +
     '<div class="headrow"><div><h1>' + esc(j.title) + '</h1><p class="job-facts"><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a> · ' + [j.value ? money(j.value, j.currency) + ' estimated' : 'No estimate yet', !showInquiry && j.shootDate ? (dateState(j.stage, j.shootDate) === 'confirmed' ? 'Shoot ' : 'Requested ') + dateText(j.shootDate) : '', j.service, !showInquiry && j.source ? 'via ' + j.source : ''].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
     '<div class="head-actions">' + book + (j.project ? '<a class="secondary" href="#project/' + esc(j.project) + '/files">' + icon('folder', 16) + 'Open project</a>' : '') + '<label class="stage-menu big-stage"><span>Stage</span><select data-stage-select>' + stageOptions(j.stage) + '</select></label>' +
@@ -373,7 +375,7 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
     '<section class="panel activity-panel"><h2>Activity</h2>' + log.html + timeline(d.activities, false) + '</section></div>' +
     // The next follow-up sits at the top of the side column, in the first screen next to the inquiry (on phones it follows the inquiry).
     '<aside class="crm-side"><section class="panel next-panel">' + followupPanel(d.followups, false) + fu.html + '</section>' +
-    '<section class="panel project-panel"><h2>Project & gallery</h2>' + (d.project ? projectCard(d.project) : '<p class="quiet small-quiet">' + (canBook ? 'Book this job to create its project.' : 'No linked project.') + '</p>') + '</section>' +
+    '<section class="panel project-panel"><h2>Project & gallery</h2>' + (d.project ? projectCard(d.project) : '<p class="quiet small-quiet">' + (d.opportunity.stage === 'booked' ? 'This job is booked but has no project. Create one to upload files and build its gallery.' : canBook ? 'Book this job to create its project.' : 'No linked project.') + '</p>') + '</section>' +
     '<section class="panel details"><div class="panel-head"><h2>Details</h2><button class="plain" data-edit>Edit</button></div><dl>' +
     '<dt>Client</dt><dd><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a></dd>' +
     (showInquiry ? '' : '<dt>Contact</dt><dd>' + (contact ? esc(contact.name) + (contact.role ? '<small>' + esc(contact.role) + '</small>' : '') + (contact.email ? '<a href="mailto:' + esc(contact.email) + '">' + esc(contact.email) + '</a>' : '') + (contact.phone ? '<a href="tel:' + esc(contact.phone) + '">' + esc(contact.phone) + '</a>' : '') : '<span class="subtle">None</span>') + '</dd>' +

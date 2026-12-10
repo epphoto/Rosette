@@ -103,12 +103,24 @@ export function builder(root:HTMLElement,p:Detail,review=false){
   const longDate=(day:string)=>new Date(day+'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'})
   // The closing date and the reminder are separate: the date governs the link; the reminder needs an address.
   // A reminder is only promised when there is one to send it to (typed here, else the linked client's).
+  // What happened to the last reminder email: sent, still being retried, or given up on (with the provider's reason).
+  function delivery(){
+    const e=p.emails.find(x=>x.kind==='closing');if(!e)return ''
+    const when=(ms:number)=>new Date(ms).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+    const text=e.status==='sent'?'Last reminder sent to <b>'+esc(e.to)+'</b> on '+when(e.at)+'.'
+      :e.status==='retrying'?'The reminder to <b>'+esc(e.to)+'</b> didn’t go through. Rosette will try again around '+when(e.at)+'.'
+      :e.status==='failed'?'The reminder to <b>'+esc(e.to)+'</b> couldn’t be sent after '+e.attempts+' tries. Send your client a note yourself.'
+      :e.status==='queued'?'A reminder to <b>'+esc(e.to)+'</b> is about to go out.':''
+    return text?'<small class="reminder-status'+(e.status==='failed'||e.status==='retrying'?' warn':'')+'" role="status">'+text+'</small>':''
+  }
   function expirySetting(){
     const on=!!p.expires,email=p.reminderEmail||p.clientEmail,fromClient=!p.reminderEmail&&!!p.clientEmail
     const when=p.published?'Saving a date applies to the live link right away.':'The date applies once you publish.'
-    const reminder=p.expired?'':email?'Reminder: Rosette emails <b>'+esc(email)+'</b>'+(fromClient?' (from the client record)':'')+' a week before and the day before.':'<b>No reminder will be sent</b>: add your client’s email to send one.'+(p.clientId?'':' This project isn’t linked to a client record.')+' The link still closes on the date.'
+    // Several contacts and none on the job: Rosette doesn't guess; the creator picks one (the list offers them).
+    const choose=!email&&p.recipients.length>1
+    const reminder=p.expired?'':email?'Reminder: Rosette emails <b>'+esc(email)+'</b>'+(fromClient?' (the job’s contact)':'')+' a week before and the day before.':choose?'<b>No reminder will be sent</b> until you choose who gets it: this client has '+p.recipients.length+' contacts.':'<b>No reminder will be sent</b>: add your client’s email to send one.'+(p.clientId?'':' This project isn’t linked to a client record.')+' The link still closes on the date.'
     return '<div class="expiry-setting"><label class="check-line"><input type="checkbox" data-expiry-on '+(on?'checked':'')+'>Close the link on a date</label>'+
-      (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Reminder email<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"></label></div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':'Closes at the end of '+esc(longDate(p.expires))+'. '+when)+'</small><small class="reminder-line'+(email||p.expired?'':' warn')+'">'+reminder+'</small>':'<small>Off: the link stays open until you unpublish it. If you set a date, Rosette can email your client before it closes.</small>')+'</div>'
+      (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Reminder email<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"'+(p.recipients.length?' list="reminder-contacts"':'')+'></label>'+(p.recipients.length?'<datalist id="reminder-contacts">'+p.recipients.map(r=>'<option value="'+esc(r.email)+'">'+esc(r.name)+'</option>').join('')+'</datalist>':'')+'</div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':'Closes at the end of '+esc(longDate(p.expires))+'. '+when)+'</small><small class="reminder-line'+(email||p.expired?'':' warn')+'">'+reminder+'</small>'+delivery():'<small>Off: the link stays open until you unpublish it. If you set a date, Rosette can email your client before it closes.</small>')+'</div>'
   }
   async function saveExpiry(day:string,email:string){
     const at=day?new Date(day+'T23:59:59.999').getTime():null
@@ -285,11 +297,19 @@ export function builder(root:HTMLElement,p:Detail,review=false){
   // The delivery moment: sending the link to the client is the main action.
   function published(first:boolean){
     const url=location.origin+'/g/'+p.token,hero=file(draft.featured)||file(draft.sections.flatMap(s=>s.items).find(id=>file(id)?.poster)||'')
-    const mail='mailto:'+encodeURIComponent(p.clientEmail||'')+'?subject='+encodeURIComponent('Your gallery is ready: '+p.title)+'&body='+encodeURIComponent('Hi,\n\nYour gallery for '+p.title+' is ready to watch'+(p.downloads?' and download':'')+':\n'+url+'\n'+(p.expires?'\nIt’s available until '+longDate(p.expires)+(p.downloads?', so download your favourites before then.':'.')+'\n':''))
+    // A client with several contacts: show who the email goes to, preselecting the job's contact, so it's a choice.
+    const several=p.recipients.length>1
+    const pick=several?'<label class="live-recipient">Send to<select data-recipient>'+(p.clientEmail?'':'<option value="">Choose a contact…</option>')+p.recipients.map(r=>'<option value="'+esc(r.email)+'"'+(r.email===p.clientEmail?' selected':'')+'>'+esc(r.name?r.name+' · '+r.email:r.email)+'</option>').join('')+'</select></label>':''
+    const mailTo=(to:string)=>'mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent('Your gallery is ready: '+p.title)+'&body='+encodeURIComponent('Hi,\n\nYour gallery for '+p.title+' is ready to watch'+(p.downloads?' and download':'')+':\n'+url+'\n'+(p.expires?'\nIt’s available until '+longDate(p.expires)+(p.downloads?', so download your favourites before then.':'.')+'\n':''))
     const d=dialog(first?'Your gallery is live':'Changes published','<div class="live-card">'+(hero?.poster?'<img src="'+mediaPath(hero.id,'poster')+'" alt="">':'')+'<div><b>'+esc(p.title)+'</b><small>'+esc(p.client)+' · '+itemCount()+' item'+(itemCount()===1?'':'s')+' · Downloads '+(p.downloads?'on':'off')+'</small></div></div>'+
       '<label class="check-line live-downloads"><input type="checkbox" data-live-downloads '+(p.downloads?'checked':'')+'>Let your client download originals</label>'+
-      '<label class="live-link">Client link<input readonly value="'+esc(url)+'"></label><div class="dialog-actions live-actions"><a class="secondary" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',16)+'Open live gallery</a><button class="secondary" data-copy-live>'+icon('link',16)+'Copy link</button><a class="primary" data-mail href="'+esc(mail)+'">'+icon('mail',16)+(p.clientEmail?'Email '+esc(p.clientEmail):'Email your client')+'</a></div>')
+      '<label class="live-link">Client link<input readonly value="'+esc(url)+'"></label><div class="dialog-actions live-actions"><a class="secondary" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',16)+'Open live gallery</a><button class="secondary" data-copy-live>'+icon('link',16)+'Copy link</button><a class="primary" data-mail href="#">'+icon('mail',16)+(p.clientEmail?'Email '+esc(p.clientEmail):'Email your client')+'</a></div>'+pick)
     d.querySelector('[data-copy-live]')!.addEventListener('click',()=>void copyLink(url))
+    const send=d.querySelector<HTMLAnchorElement>('[data-mail]')!,choice=d.querySelector<HTMLSelectElement>('[data-recipient]')
+    const aim=(to:string)=>{send.href=mailTo(to);send.lastChild!.textContent=to?'Email '+to:'Email your client';send.toggleAttribute('aria-disabled',several&&!to);send.classList.toggle('disabled',several&&!to)}
+    choice?.addEventListener('change',()=>aim(choice.value))
+    send.addEventListener('click',e=>{if(send.hasAttribute('aria-disabled')){e.preventDefault();choice?.focus()}})
+    aim(several?choice!.value:p.clientEmail||'')
     d.querySelector<HTMLInputElement>('[data-live-downloads]')!.addEventListener('change',async e=>{
       const box=e.target as HTMLInputElement;box.disabled=true
       try{const v=await api<Detail>('projects/'+p.id+'/downloads','POST',{enabled:box.checked});p.downloads=v.downloads;d.querySelector('.live-card small')!.textContent=p.client+' · '+itemCount()+' item'+(itemCount()===1?'':'s')+' · Downloads '+(p.downloads?'on':'off')}

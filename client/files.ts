@@ -138,7 +138,7 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
         busyForm(move,async()=>{await api('files/'+f.id+'/move','POST',{folder:new FormData(move).get('folder')});d.close();notify('File moved');refresh()})
         d.querySelector('[data-delete]')!.addEventListener('click',async()=>{
           d.close()
-          if(!await confirmDialog('Delete “'+f.name+'”?','This permanently deletes the original and its previews, and removes it from the gallery. This can’t be undone.','Delete file',true))return
+          if(!await confirmDialog('Delete “'+f.name+'”?','This permanently deletes the original and its previews, and removes it from the gallery.'+(p.live?.sections.some(x=>x.items.includes(f.id))?' Your client will no longer see it at the live link.':'')+' This can’t be undone.','Delete file',true))return
           try{await api('files/'+f.id+'/delete','POST',{});notify('File deleted');refresh()}catch(err){notify(message(err))}
         })
       }

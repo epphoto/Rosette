@@ -2377,3 +2377,9 @@ html[data-theme=dark] .home-sky{background:var(--bg)}
 /* Rename sits beside the folder's name, quiet until hovered or focused. */
 .folder-rename{display:inline-grid;place-items:center;width:32px;height:32px;margin-left:6px;vertical-align:middle;border-radius:8px;color:var(--muted);background:transparent;border:0}
 .folder-rename:hover,.folder-rename:focus-visible{color:var(--ink);background:var(--hover)}
+/* Who the gallery email goes to, when the client has more than one contact. */
+.live-recipient{display:grid;gap:6px;margin-top:14px;font-weight:600;font-size:.9rem}
+.live-recipient select{font-weight:400}
+.live-actions a.disabled{opacity:.55;cursor:not-allowed}
+.reminder-status{display:block;margin-top:4px}
+.reminder-status.warn{color:var(--brand-text)}

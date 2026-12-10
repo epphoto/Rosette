@@ -2,11 +2,11 @@
 // studio, and "Download all". Plus the two emails that follow from it, sent by the worker: a short digest to the
 // studio when a client replies, and the "your gallery closes soon" reminders to the client.
 import { createHash, randomUUID } from 'node:crypto'
-import { query } from './db.ts'
+import { query, transaction } from './db.ts'
 import type { Row } from './db.ts'
 import { body, fail, json, str, ticket, unticket } from './util.ts'
 import { readObject } from './storage.ts'
-import { sendMail } from './mail.ts'
+import { trySend, type Mail } from './mail.ts'
 import { archiveNames, zipLength, zipStream } from './zip.ts'
 import { closingEmail, closingNoticeEmail, repliesEmail } from './gallery-email.ts'
 
@@ -133,38 +133,87 @@ export function expiryFields(b: Row) {
 // 0: more than a week left. 1: within a week (the first reminder). 2: the last day or so (the second).
 const stage = (at: number) => { const left = at - Date.now(); return left <= 36 * 3600000 ? 2 : left <= 7 * DAY ? 1 : 0 }
 
-// The client's address for reminders: the one the creator typed, else the linked CRM client's.
+// Who a gallery goes to. The contact on the booked job comes first. Without one, Rosette only picks an address when
+// there is exactly one to pick (the client's only contact, or the client's own email when it has no contacts);
+// with several, it returns no address and the creator chooses from the list.
+export async function recipients(p: Row): Promise<{ email: string, choices: { name: string, email: string }[] }> {
+  if (!p.client_id) return { email: '', choices: [] }
+  const choices = (await query("SELECT name,email FROM contacts WHERE client=? AND email<>'' ORDER BY created,id", [p.client_id])).map(k => ({ name: String(k.name), email: String(k.email) }))
+  const [job] = await query("SELECT k.email FROM opportunities o JOIN contacts k ON k.id=o.contact WHERE o.project=? AND k.email<>''", [p.id])
+  if (job) return { email: String(job.email), choices }
+  if (choices.length === 1) return { email: choices[0].email, choices }
+  if (!choices.length) { const [c] = await query('SELECT email FROM clients WHERE id=?', [p.client_id]); return { email: String(c?.email || ''), choices: c?.email ? [{ name: '', email: String(c.email) }] : [] } }
+  return { email: '', choices }
+}
+// The client's address for reminders: the one the creator typed, else the one recipients() can stand behind.
 async function clientEmail(p: Row) {
-  if (p.reminder_email) return String(p.reminder_email)
-  if (!p.client_id) return ''
-  const [c] = await query("SELECT COALESCE((SELECT k.email FROM contacts k WHERE k.client=c.id AND k.email<>'' ORDER BY k.created LIMIT 1),c.email) AS email FROM clients c WHERE c.id=?", [p.client_id])
-  return String(c?.email || '')
+  return p.reminder_email ? String(p.reminder_email) : (await recipients(p)).email
 }
 
 const site = () => (process.env.APP_ORIGIN || 'http://localhost:3000').replace(/\/$/, '')
 
-// Run by the worker every few minutes. Each step marks its rows before sending, so two workers never send twice.
+// ---------- outgoing gallery email ----------
+// Emails are queued in the same transaction that marks what they're about (a reminder stage, a reply digest), so an
+// email is never lost between "decided to send" and "sent". deliverEmails() then sends what's due and, when the
+// provider fails, tries again later with growing waits, for about two days, before marking the email failed.
+type Q = Parameters<Parameters<typeof transaction>[0]>[0]
+const RETRY_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440]
+async function enqueue(q: Q, project: string, kind: string, m: Mail) {
+  const now = Date.now()
+  await q('INSERT INTO emails(id,project,kind,recipient,message,status,attempts,next_at,created) VALUES(?,?,?,?,?,?,0,?,?)', [randomUUID(), project, kind, m.to, JSON.stringify(m), 'queued', now, now])
+}
+// A closing reminder is only worth sending while its gallery is still open on the link it points to.
+async function stillWanted(e: Row) {
+  if (e.kind !== 'closing' && e.kind !== 'closing-notice') return true
+  const [p] = await query('SELECT live,token,expires_at FROM projects WHERE id=?', [e.project])
+  return !!p && !!p.live && !!p.token && !closed(p)
+}
+export async function deliverEmails() {
+  const now = Date.now()
+  const due = await query("SELECT id FROM emails WHERE status='queued' AND next_at<=? AND lease<? ORDER BY next_at LIMIT 50", [now, now])
+  for (const { id } of due) {
+    // Claimed for two minutes, so a second worker never sends the same email while this one is.
+    const [e] = await query("UPDATE emails SET lease=? WHERE id=? AND status='queued' AND lease<? RETURNING *", [Date.now() + 120000, id, Date.now()])
+    if (!e) continue
+    if (!(await stillWanted(e))) { await query("UPDATE emails SET status='skipped',lease=0 WHERE id=?", [e.id]); continue }
+    const why = await trySend(JSON.parse(e.message) as Mail), attempts = Number(e.attempts) + 1
+    if (!why) await query("UPDATE emails SET status='sent',attempts=?,sent_at=?,lease=0,last_error='' WHERE id=?", [attempts, Date.now(), e.id])
+    else if (attempts >= RETRY_MINUTES.length) await query("UPDATE emails SET status='failed',attempts=?,lease=0,last_error=? WHERE id=?", [attempts, why.slice(0, 500), e.id])
+    else await query('UPDATE emails SET attempts=?,next_at=?,lease=0,last_error=? WHERE id=?', [attempts, Date.now() + RETRY_MINUTES[attempts - 1] * 60000, why.slice(0, 500), e.id])
+  }
+}
+// The latest emails about a gallery, for the builder: who, and whether they went.
+export async function emailsFor(project: string) {
+  const rows = await query('SELECT kind,recipient,status,attempts,next_at,sent_at,created,last_error FROM emails WHERE project=? ORDER BY created DESC,id DESC LIMIT 6', [project])
+  return rows.map(e => ({ kind: String(e.kind), to: String(e.recipient), status: e.status === 'queued' && Number(e.attempts) > 0 ? 'retrying' : String(e.status), attempts: Number(e.attempts), at: Number(e.status === 'sent' ? e.sent_at : e.status === 'queued' ? e.next_at : e.created), error: String(e.last_error || '') }))
+}
+
+// Run by the worker every few minutes: queue what's due, then send what's queued.
 export async function sendDueEmails() {
   const now = Date.now()
   const due = await query('SELECT p.*,w.name AS studio,w.email AS studio_email,w.accent FROM projects p JOIN workspaces w ON w.id=p.owner WHERE p.live IS NOT NULL AND p.token IS NOT NULL AND p.expires_at IS NOT NULL AND p.expires_at>? AND p.expires_at<=? AND p.reminded<2', [now, now + 7 * DAY])
   for (const p of due) {
     const next = stage(Number(p.expires_at))
     if (next <= Number(p.reminded)) continue
-    if (!(await query('UPDATE projects SET reminded=? WHERE id=? AND reminded=? RETURNING id', [next, p.id, p.reminded])).length) continue
     const to = await clientEmail(p), link = site() + '/g/' + p.token, files = (JSON.parse(p.live) as Draft).sections.reduce((n, s) => n + s.items.length, 0)
-    if (to) await sendMail({ ...closingEmail({ to, studio: p.studio, accent: p.accent, title: p.title, day: dayText(p.expires_day), lastDay: next === 2, link, downloads: !!p.downloads, files }), fromName: p.studio + ' via Rosette', replyTo: p.studio_email })
-    if (next === 2) await sendMail(closingNoticeEmail({ to: p.studio_email, title: p.title, client: p.client, day: dayText(p.expires_day), link: site() + '/#project/' + p.id + '/gallery', reminded: to }))
+    await transaction(async q => {
+      if (!(await q('UPDATE projects SET reminded=? WHERE id=? AND reminded=? RETURNING id', [next, p.id, p.reminded])).length) return
+      if (to) await enqueue(q, p.id, 'closing', { ...closingEmail({ to, studio: p.studio, accent: p.accent, title: p.title, day: dayText(p.expires_day), lastDay: next === 2, link, downloads: !!p.downloads, files }), fromName: p.studio + ' via Rosette', replyTo: p.studio_email })
+      if (next === 2) await enqueue(q, p.id, 'closing-notice', closingNoticeEmail({ to: p.studio_email, title: p.title, client: p.client, day: dayText(p.expires_day), link: site() + '/#project/' + p.id + '/gallery', reminded: to }))
+    })
   }
   // Reply digests wait for a quiet spell, so a client hearting 30 photos sends one email, not 30.
   const quiet = now - 10 * 60000
-  const fresh = await query('SELECT p.id,p.title,p.client,p.notified_at,w.email AS studio_email,MAX(x.created) AS latest FROM projects p JOIN workspaces w ON w.id=p.owner JOIN (SELECT project,created FROM hearts UNION ALL SELECT project,created FROM notes) x ON x.project=p.id WHERE x.created>p.notified_at GROUP BY p.id,p.title,p.client,p.notified_at,w.email', [])
+  const fresh = await query('SELECT p.id,p.title,p.client,p.notified_at,w.email AS studio_email,MAX(x.created) AS latest FROM projects p JOIN workspaces w ON w.id=p.owner JOIN (SELECT project,created FROM hearts UNION ALL SELECT project,created FROM notes) x ON x.project=p.id WHERE x.created>p.notified_at GROUP BY p.id,p.title,p.client,p.notified_at,w.email')
   for (const p of fresh) {
     if (Number(p.latest) > quiet) continue
-    if (!(await query('UPDATE projects SET notified_at=? WHERE id=? AND notified_at=? RETURNING id', [now, p.id, p.notified_at])).length) continue
     const [h] = await query('SELECT COUNT(*) AS n FROM hearts WHERE project=?', [p.id])
     const [nh] = await query('SELECT COUNT(*) AS n FROM hearts WHERE project=? AND created>?', [p.id, p.notified_at])
     const notes = (await query('SELECT reaction,message,name FROM notes WHERE project=? AND created>? ORDER BY created', [p.id, p.notified_at])).map(n => ({ label: REACTIONS[n.reaction] || '', message: n.message, name: n.name }))
-    if (!Number(nh.n) && !notes.length) continue
-    await sendMail(repliesEmail({ to: p.studio_email, title: p.title, client: p.client, hearts: Number(h.n), newHearts: Number(nh.n), notes, link: site() + '/#project/' + p.id + '/gallery' }))
+    await transaction(async q => {
+      if (!(await q('UPDATE projects SET notified_at=? WHERE id=? AND notified_at=? RETURNING id', [now, p.id, p.notified_at])).length) return
+      if (Number(nh.n) || notes.length) await enqueue(q, p.id, 'replies', repliesEmail({ to: p.studio_email, title: p.title, client: p.client, hearts: Number(h.n), newHearts: Number(nh.n), notes, link: site() + '/#project/' + p.id + '/gallery' }))
+    })
   }
+  await deliverEmails()
 }

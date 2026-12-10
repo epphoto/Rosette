@@ -78,7 +78,7 @@ const followupView = (f: Row) => ({
 })
 const activityView = (a: Row) => ({ id: a.id, client: a.client, opportunity: a.opportunity || '', opportunityTitle: a.opportunity_title ?? '', kind: a.kind, body: a.body, authorName: a.author_name, created: Number(a.created) })
 // Gallery state is read live from the project row, so unpublishing or replacing a link shows here immediately.
-const projectLinkView = (p: Row) => ({ id: p.id, title: p.title, clientText: p.client, date: p.date, published: !!p.live && !!p.token, token: p.live ? p.token || '' : '', updated: Number(p.updated) })
+const projectLinkView = (p: Row) => ({ id: p.id, title: p.title, clientText: p.client, date: p.date, published: !!p.live && !!p.token, closed: !!p.live && p.expires_at != null && Number(p.expires_at) <= Date.now(), token: p.live ? p.token || '' : '', updated: Number(p.updated) })
 
 const opportunitySelect = 'SELECT o.*,c.name AS client_name,k.name AS contact_name FROM opportunities o JOIN clients c ON c.id=o.client LEFT JOIN contacts k ON k.id=o.contact'
 const followupSelect = 'SELECT f.*,c.name AS client_name,o.title AS opportunity_title FROM followups f JOIN clients c ON c.id=f.client LEFT JOIN opportunities o ON o.id=f.opportunity'
@@ -415,6 +415,8 @@ async function closeInquiryFollowups(q: Q, w: Row, opportunity: string) {
   const now = Date.now()
   await q("UPDATE followups SET done_at=?,updated=? WHERE opportunity=? AND owner=? AND done_at IS NULL AND action IN ('Reply to inquiry','Send estimate','Send proposal')", [now, now, opportunity, w.id])
 }
+// A job that is already booked (its project was deleted) keeps the date it was booked, so revenue stays in its period.
+const bookedAt = (o: Row, now: number) => o.stage === 'booked' && o.booked_at ? Number(o.booked_at) : now
 async function book(w: Row, id: string, b: Row) {
   const result = await transaction(async q => {
     const [o] = await q('UPDATE opportunities SET updated=updated WHERE id=? AND owner=? RETURNING *', [id, w.id])
@@ -427,8 +429,8 @@ async function book(w: Row, id: string, b: Row) {
       if ((await q('SELECT id FROM opportunities WHERE project=?', [p.id])).length) fail(409, 'That project is already linked to another job.')
       const now = Date.now()
       await q('UPDATE projects SET client_id=? WHERE id=?', [o.client, p.id])
-      await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [p.id, 'booked', now, '', now, o.id])
-      await log(q, w, o.client, o.id, 'booking', 'Booked from ' + stageNames[o.stage] + ' · linked to project “' + p.title + '”')
+      await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [p.id, 'booked', bookedAt(o, now), '', now, o.id])
+      await log(q, w, o.client, o.id, 'booking', o.stage === 'booked' ? 'Linked to project “' + p.title + '”' : 'Booked from ' + stageNames[o.stage] + ' · linked to project “' + p.title + '”')
       await closeInquiryFollowups(q, w, o.id)
       await touch(q, o.client)
       return { project: p.id as string, created: false }
@@ -436,8 +438,8 @@ async function book(w: Row, id: string, b: Row) {
     const fields = projectFields(b), project = randomUUID(), now = Date.now()
     await q('INSERT INTO projects(id,owner,title,client,date,cover,folders,draft,updated,client_id,downloads) VALUES(?,?,?,?,?,?,?,?,?,?,0)',
       [project, w.id, ...fields, JSON.stringify(defaultFolders), JSON.stringify(emptyDraft()), now, o.client])
-    await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [project, 'booked', now, '', now, o.id])
-    await log(q, w, o.client, o.id, 'booking', 'Booked from ' + stageNames[o.stage] + ' · project “' + fields[0] + '” created')
+    await q('UPDATE opportunities SET project=?,stage=?,booked_at=?,lost_reason=?,updated=? WHERE id=?', [project, 'booked', bookedAt(o, now), '', now, o.id])
+    await log(q, w, o.client, o.id, 'booking', o.stage === 'booked' ? 'Project “' + fields[0] + '” created' : 'Booked from ' + stageNames[o.stage] + ' · project “' + fields[0] + '” created')
     await closeInquiryFollowups(q, w, o.id)
     await touch(q, o.client)
     return { project, created: true }

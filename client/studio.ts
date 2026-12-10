@@ -60,7 +60,7 @@ export function projectForm(p:Project|Detail|null,onSave:(id:string)=>void,opts:
   // The delete confirm opens on top of the form, so cancelling keeps anything typed.
   form.querySelector('[data-delete]')?.addEventListener('click',async()=>{
     const files=(p as Detail).files?.length??p!.count,job=(p as Detail).job
-    const body='This permanently deletes the project and '+(files===1?'its 1 file':files?'all '+plural(files,'file')+' in it':'its folders')+'.'+(p!.published?' Its live gallery link will stop working for your client.':'')+(job?' The booked job “'+esc(job.title)+'” goes back to Proposal sent.':'')+' This can’t be undone.'
+    const body='This permanently deletes the project and '+(files===1?'its 1 file':files?'all '+plural(files,'file')+' in it':'its folders')+'.'+(p!.published?' Its live gallery link will stop working for your client.':'')+(job?' The job “'+esc(job.title)+'” stays booked and its revenue still counts; you can start a new project for it from the job.':'')+' This can’t be undone.'
     if(!await confirmDialog('Delete “'+p!.title+'”?',body,'Delete project',true))return
     try{await api('projects/'+p!.id,'DELETE',{});d.classList.add('instant');d.close();notify('Project deleted');location.hash='projects'}catch(e){notify(message(e))}
   })
@@ -80,12 +80,12 @@ export function projectForm(p:Project|Detail|null,onSave:(id:string)=>void,opts:
 // Project art: the uploaded cover, else a poster frame from the project's own footage, else initials.
 const art=(p:Project)=>p.cover?'<img src="'+esc(p.cover)+'" alt="">':p.posterId?'<img src="'+mediaPath(p.posterId,'poster')+'" alt="">':'<span class="project-monogram">'+esc(initials(p.title))+'</span>'
 function card(p:Project){
-  return '<a href="#project/'+esc(p.id)+'/files" class="project-card"><div class="project-art '+(p.cover||p.posterId?'':'pattern')+'">'+art(p)+'<span class="status '+(p.published?(p.pending?'pending':'live'):'')+'">'+(p.published?(p.pending?'Live · changes in draft':'Live'):'Private draft')+'</span></div><div class="project-meta"><h3>'+esc(p.title)+'</h3><p>'+esc(p.client)+'</p><div><span>'+icon('file',14)+plural(p.count,'file')+'</span><span>'+dateText(p.date)+'</span></div></div></a>'
+  return '<a href="#project/'+esc(p.id)+'/files" class="project-card"><div class="project-art '+(p.cover||p.posterId?'':'pattern')+'">'+art(p)+'<span class="status '+(p.closed?'closed':p.published?(p.pending?'pending':'live'):'')+'">'+(p.closed?'Closed':p.published?(p.pending?'Live · changes in draft':'Live'):'Private draft')+'</span></div><div class="project-meta"><h3>'+esc(p.title)+'</h3><p>'+esc(p.client)+'</p><div><span>'+icon('file',14)+plural(p.count,'file')+'</span><span>'+dateText(p.date)+'</span></div></div></a>'
 }
 // Galleries are managed as deliveries: link, downloads and a way straight back into the builder.
 function galleryRow(p:Project){
   const url=location.origin+'/g/'+p.token
-  return '<li class="gallery-row"><a class="gallery-thumb '+(p.cover||p.posterId?'':'pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><div class="gallery-info"><a href="#project/'+esc(p.id)+'/gallery"><b>'+esc(p.title)+'</b></a><small>'+esc(p.client)+(p.published?' · Downloads '+(p.downloads?'on':'off'):'')+'</small><small class="version-line">'+esc(p.published?versionLine(p.summary):draftLine(p.summary,p.available))+'</small>'+(p.published?'<span class="status '+(p.pending?'pending':'live')+'">'+(p.pending?'Live · unpublished changes':'Live · up to date')+'</span>':'')+'</div><div class="gallery-actions">'+(p.published?'<button class="secondary small" data-copy="'+esc(url)+'">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open live gallery</a><a class="'+(p.pending?'secondary small':'plain')+'" href="#project/'+esc(p.id)+'/gallery'+(p.pending?'/changes':'')+'">'+(p.pending?'Review changes':'Edit gallery')+'</a>':(p.count?'<a class="primary small" href="#project/'+esc(p.id)+'/gallery">Build gallery</a>':'<a class="secondary small" href="#project/'+esc(p.id)+'/files">'+icon('upload',14)+'Upload files</a>'))+'</div></li>'
+  return '<li class="gallery-row"><a class="gallery-thumb '+(p.cover||p.posterId?'':'pattern')+'" href="#project/'+esc(p.id)+'/gallery" aria-hidden="true" tabindex="-1">'+art(p)+'</a><div class="gallery-info"><a href="#project/'+esc(p.id)+'/gallery"><b>'+esc(p.title)+'</b></a><small>'+esc(p.client)+(p.published?' · Downloads '+(p.downloads?'on':'off'):'')+'</small><small class="version-line">'+esc(p.published?versionLine(p.summary):draftLine(p.summary,p.available))+'</small>'+(p.closed?'<span class="status closed">Closed · the client link has expired</span>':p.published?'<span class="status '+(p.pending?'pending':'live')+'">'+(p.pending?'Live · unpublished changes':'Live · up to date')+'</span>':'')+'</div><div class="gallery-actions">'+(p.published?'<button class="secondary small" data-copy="'+esc(url)+'">'+icon('link',14)+'Copy link</button><a class="secondary small" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">'+icon('external',14)+'Open live gallery</a><a class="'+(p.pending?'secondary small':'plain')+'" href="#project/'+esc(p.id)+'/gallery'+(p.pending?'/changes':'')+'">'+(p.pending?'Review changes':'Edit gallery')+'</a>':(p.count?'<a class="primary small" href="#project/'+esc(p.id)+'/gallery">Build gallery</a>':'<a class="secondary small" href="#project/'+esc(p.id)+'/files">'+icon('upload',14)+'Upload files</a>'))+'</div></li>'
 }
 
 type Due={id:string,action:string,due:string,client:string,clientName:string,opportunity:string,opportunityTitle:string}
@@ -93,8 +93,9 @@ type Due={id:string,action:string,due:string,client:string,clientName:string,opp
 export function dashboard(root:HTMLElement,s:Studio,tab:string){
   if(tab==='overview'){overview(root,s);return}
   const galleries=tab==='galleries'
-  const live=s.projects.filter(p=>p.published),drafts=s.projects.filter(p=>!p.published&&p.count>0),empty=s.projects.filter(p=>!p.published&&!p.count)
-  const list=galleries?[...live,...drafts,...empty]:s.projects
+  // A gallery whose link has expired is Closed, not Live: the client can no longer open it.
+  const live=s.projects.filter(p=>p.published&&!p.closed),closedOnes=s.projects.filter(p=>p.closed),drafts=s.projects.filter(p=>!p.published&&p.count>0),empty=s.projects.filter(p=>!p.published&&!p.count)
+  const list=galleries?[...live,...drafts,...closedOnes,...empty]:s.projects
   root.innerHTML='<div class="headrow"><div><h1>'+(galleries?'Client galleries':'Projects')+'</h1><p>'+(galleries?'Galleries your clients can open, and the ones still in draft.':'Organize footage and deliverables by project.')+'</p></div>'+(!galleries?'<button class="primary" data-create>'+icon('plus')+'New project</button>':'')+'</div>'+
     '<div id="upload-queue">'+queueHTML()+'</div>'+
     (s.pending?'<p class="notice">'+icon('upload')+' '+plural(s.pending,'unfinished upload')+'. Open the project and reselect the same file to resume.</p>':'')+
@@ -108,7 +109,7 @@ export function dashboard(root:HTMLElement,s:Studio,tab:string){
     }
     const hit=(p:Project)=>(p.title+' '+p.client).toLowerCase().includes(term.toLowerCase())
     if(galleries){
-      const groups:[string,Project[]][]=[['Live',live.filter(hit)],['Drafts',drafts.filter(hit)],['Needs files',empty.filter(hit)]]
+      const groups:[string,Project[]][]=[['Live',live.filter(hit)],['Drafts',drafts.filter(hit)],['Closed',closedOnes.filter(hit)],['Needs files',empty.filter(hit)]]
       output.innerHTML=groups.every(g=>!g[1].length)?'<p class="quiet">No matching galleries.</p>':groups.filter(g=>g[1].length).map(([name,ps])=>'<div class="section-title"><h2>'+name+'</h2><span class="subtle">'+ps.length+'</span></div><ul class="gallery-list">'+ps.map(galleryRow).join('')+'</ul>').join('')
       return
     }
@@ -133,7 +134,7 @@ let overviewPlayed=false
 if(typeof window!=='undefined')window.addEventListener('hashchange',()=>{if(location.hash&&location.hash!=='#overview')overviewPlayed=false})
 const todayKey=()=>{const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')}
 function overview(root:HTMLElement,s:Studio){
-  const all=s.projects.length,live=s.projects.filter(p=>p.published)
+  const all=s.projects.length,live=s.projects.filter(p=>p.published&&!p.closed)
   // Galleries waiting on the creator: drafts with footage, plus live galleries holding unpublished changes.
   const waiting=[...s.projects.filter(p=>!p.published&&p.count>0),...live.filter(p=>p.pending)]
   const animate=!overviewPlayed;overviewPlayed=true
@@ -262,7 +263,8 @@ export function steps(p:Detail,tab='',pending=!!(p.published&&p.live&&JSON.strin
     return '<p class="steps-line"><span class="status '+(p.expired?'':pending?'pending':'live')+'">'+(p.expired?'Closed':pending?'Live · unpublished changes':'Live · up to date')+'</span>'+(p.expired?'':live)+(pending&&tab!=='gallery'?'<a class="textlink" href="#project/'+esc(p.id)+'/gallery/changes">Review changes</a>':'')+'</p>'
   }
   const current=st.findIndex(s=>!s.done)
-  const next=current<0?'<p class="steps-note">'+icon('check',15)+'Live for your client. <a class="textlink" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">Open the live gallery</a></p>'
+  const next=p.expired?'<p class="steps-note">The client link closed on '+esc(p.expires?new Date(p.expires+'T12:00:00').toLocaleDateString(undefined,{month:'long',day:'numeric'}):'its closing date')+'. Set a later date in the gallery builder to reopen it.</p>'
+    :current<0?'<p class="steps-note">'+icon('check',15)+'Live for your client. <a class="textlink" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">Open the live gallery</a></p>'
     :pending&&current===2?'<p class="steps-note next">Live, with unpublished changes. <a class="textlink" href="/g/'+esc(p.token)+'" target="_blank" rel="noopener">Open live gallery</a></p>'
     :current>0&&st[current].tab!==tab?'<p class="steps-note next">Next: <a class="textlink" href="'+st[current].href+'">'+st[current].label.toLowerCase()+' '+icon('arrow',13)+'</a></p>':''
   const shown=current<0?2:current
