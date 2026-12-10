@@ -43,7 +43,13 @@ async function upload(p: string, src: string, name: string, folder: string) {
   media[init.id] = { poster, preview: video ? '/' + src : poster, original: video ? '/' + src : poster }
   return init.id as string
 }
-const project = async (title: string, client: string, date: number) => (await call('projects', 'POST', { title, client, date: day(date), cover: '' })).id as string
+// New projects start with "New Folder" and "Final Deliverables"; the sample's projects use these working folders too.
+const project = async (title: string, client: string, date: number) => {
+  const id = (await call('projects', 'POST', { title, client, date: day(date), cover: '' })).id as string
+  for (const name of ['Raw Footage', 'Project Files']) await call('projects/' + id + '/folder', 'POST', { name })
+  await call('projects/' + id + '/folder-delete', 'POST', { name: 'New Folder' })
+  return id
+}
 const save = async (p: string, d: any, action = 'draft') => call('projects/' + p + '/' + action, 'POST', { draft: { message: '', featured: '', ...d }, revision: (await call('projects/' + p)).revision })
 
 // 1. Delivered: the same gallery as /g/sample.

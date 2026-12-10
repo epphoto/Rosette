@@ -30,7 +30,9 @@ try {
   for (const h of ['#calendar', '#projects', '#galleries', '#crm/followups', '#crm/pipeline', '#crm/clients', '#analytics', '#settings', '#settings/account', '#overview',
     ...P.flatMap(p => ['#project/' + p + '/files', '#project/' + p + '/gallery']), ...J.map(j => '#crm/job/' + j), ...clients.map(c => '#crm/client/' + c)]) await go(h)
   // Reads that take a range or period: one wide calendar, and each analytics period.
-  const extra = [`crm/calendar?from=${day(-400)}&to=${day(400)}`, ...[30, 90, 365].flatMap(d => [`crm/stats?days=${d}`, `crm/analytics?days=${d}`]), 'crm/inquiry-form', 'crm/opportunities', 'crm/followups']
+  const extra = [`crm/calendar?from=${day(-400)}&to=${day(400)}`, ...[30, 90, 365].flatMap(d => [`crm/stats?days=${d}`, `crm/analytics?days=${d}`]), 'crm/inquiry-form', 'crm/opportunities', 'crm/followups',
+    // Storage usage, the revenue chart's bookings (the sample filters them by date) and its markers, and every project's preview.
+    'storage', 'crm/booked?from=0', 'crm/markers', ...P.map(p => 'projects/' + p + '/preview')]
   for (const p of extra) await ev(`fetch('/api/${p}').then(r=>r.json()).then(j=>{window.__rec[${JSON.stringify(p)}]=j})`)
   // What a client sees: the two published galleries, both draft previews, and the inquiry form.
   const tok = p => ev(`fetch('/api/projects/${p}').then(r=>r.json()).then(j=>j.token)`)

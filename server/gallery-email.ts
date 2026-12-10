@@ -86,3 +86,19 @@ export function repliesEmail(o: { to: string, title: string, client: string, hea
   })
   return { to: o.to, subject, html, text }
 }
+
+// To the studio, the moment someone sends its inquiry form: who, what they asked, and a link to the job. Replying to
+// the email goes straight to the person who asked.
+export function inquiryEmail(o: { to: string, name: string, email: string, message: string, shootDate: string, source: string, link: string }): Mail {
+  const subject = 'New inquiry from ' + o.name
+  const facts = [o.shootDate ? 'Shoot date: ' + o.shootDate : '', o.source ? 'Found you through: ' + o.source : ''].filter(Boolean)
+  const text = [subject + ' (' + o.email + ')', '', o.message, '', ...facts, ...(facts.length ? [''] : []), 'Open the job in Rosette: ' + o.link, 'Reply to this email to answer ' + o.name + ' directly.'].join('\n')
+  const html = layout({
+    subject, preheader: o.message.slice(0, 120), brand: rosette,
+    body: heading(esc(subject)) + para(esc(o.email) + (facts.length ? '<br>' + facts.map(esc).join('<br>') : ''), 16) +
+      `<tr><td style="padding:0 0 20px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:${BLUSH};border-radius:14px;padding:14px 16px;font:15px/1.55 ${FONT};color:${INK};white-space:pre-wrap">${esc(o.message)}</td></tr></table></td></tr>` +
+      button(o.link, 'Open the job') + para('Reply to this email to answer ' + esc(o.name) + ' directly.', 0),
+    foot: 'You’re getting this because someone sent your Rosette inquiry form. It’s also in Clients, with a follow-up to reply today.',
+  })
+  return { to: o.to, subject, html, text, replyTo: o.email }
+}

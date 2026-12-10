@@ -128,6 +128,19 @@ test('pre-launch high-priority issues', async t => {
     assert.equal(Number((await query('SELECT reminded FROM projects WHERE id=?', [p]))[0].reminded), 2)
   })
 
+  await t.test('the studio gets an email the moment its inquiry form is sent', async () => {
+    const form = await ok(request('/api/crm/inquiry-form', 'GET', A))
+    const send = () => request('/api/form/' + form.token, 'POST', '', { key: 'notify-key-0123456789', name: 'Jordan Lake', email: 'jordan@lake.example', message: 'Corporate event in March, two cameras.', t: 5000 })
+    await ok(send(), 201); await ok(send())
+    const queued = await query("SELECT recipient,status,message FROM emails WHERE kind='inquiry'")
+    assert.equal(queued.length, 1, 'one email, even when the form is sent twice')
+    assert.equal(queued[0].recipient, 'studio@high.example')
+    const m = JSON.parse(queued[0].message)
+    assert.match(m.subject, /New inquiry from Jordan Lake/); assert.equal(m.replyTo, 'jordan@lake.example'); assert.match(m.text, /two cameras/); assert.match(m.text, /#crm\/job\//)
+    for (let i = 0; i < 20 && (await query("SELECT status FROM emails WHERE kind='inquiry'"))[0].status !== 'sent'; i++) await new Promise(r => setTimeout(r, 50))
+    assert.equal((await query("SELECT status FROM emails WHERE kind='inquiry'"))[0].status, 'sent', 'sent right away, not on the next worker round')
+  })
+
   await t.test('marking a job lost closes its follow-ups, and reopening brings them back', async () => {
     const made = await inquiry({ client: { name: 'Lost Co.' }, title: 'Lost job', followup: { action: 'Send proposal', due: new Date(Date.now() + DAY).toISOString().slice(0, 10) } })
     await ok(request('/api/crm/followups', 'POST', A, { opportunity: made.opportunity, action: 'Call back', due: new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10) }), 201)

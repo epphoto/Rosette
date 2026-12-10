@@ -5,6 +5,8 @@ import { query, transaction } from './db.ts'
 import type { Row } from './db.ts'
 import { fail, HttpError, json, opaque, str } from './util.ts'
 import { addInquiry } from './crm.ts'
+import { deliverEmails, enqueue } from './replies.ts'
+import { inquiryEmail } from './gallery-email.ts'
 
 // Where the link was placed, from ?source= on the link. A link can be forwarded, so this records the placement, not the person.
 const PLACEMENTS = new Map([['instagram', 'Instagram'], ['website', 'Website']])
@@ -29,7 +31,7 @@ export async function setFormOpen(w: Row, b: Row) {
 // ---------- public side (no account) ----------
 async function studio(token: string) {
   if (!/^[\w-]{16,128}$/.test(token)) fail(404, 'This inquiry form isn’t available.')
-  const [w] = await query('SELECT id,name,logo,accent,inquiry_open FROM workspaces WHERE inquiry_token=?', [token])
+  const [w] = await query('SELECT id,name,email,logo,accent,inquiry_open FROM workspaces WHERE inquiry_token=?', [token])
   if (!w) fail(404, 'This inquiry form isn’t available.')
   return w
 }
@@ -75,6 +77,7 @@ export async function submitForm(token: string, b: Row, ip = '') {
   if (!message) fail(400, 'Tell the studio about your shoot.')
   const source = placement(b.source)
 
+  let sent = false
   const attempt = () => transaction(async q => {
     // Claim the key first: a second request with the same key waits here, then finds the first one's row.
     const claimed = await q('INSERT INTO form_submissions(id,owner,created) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id', [key, w.id, Date.now()])
@@ -88,10 +91,18 @@ export async function submitForm(token: string, b: Row, ip = '') {
       // Same first step a manual inquiry gets, so it shows up in Follow-ups and on the Overview, not only in the pipeline.
       followup: { action: 'Reply to inquiry', due: today(b.today) } })
     await q('UPDATE form_submissions SET opportunity=? WHERE id=?', [opportunity, key])
+    // Tell the studio straight away. Queued in the same transaction, so the email exists exactly when the inquiry does,
+    // and a provider hiccup retries it instead of losing it.
+    if (w.email) await enqueue(q, null, 'inquiry', inquiryEmail({ to: w.email, name, email, message, shootDate: String(b.shootDate || ''), source, link: (process.env.APP_ORIGIN || 'http://localhost:3000').replace(/\/$/, '') + '/#crm/job/' + opportunity }))
+    sent = true
     return json({ ok: true, studio: w.name }, 201)
   })
   // Two first inquiries from one new email at the same moment both try to add the contact; the loser's
   // transaction rolls back whole, and its retry finds the contact the winner made and reuses it.
-  try { return await attempt() }
-  catch (e) { if (e instanceof HttpError && e.status === 409) return await attempt(); throw e }
+  let res: Response
+  try { res = await attempt() }
+  catch (e) { if (e instanceof HttpError && e.status === 409) res = await attempt(); else throw e }
+  // Send now rather than on the worker's next round; the worker still retries anything that fails.
+  if (sent) void deliverEmails().catch(err => console.error('Inquiry email failed:', err instanceof Error ? err.message : err))
+  return res
 }

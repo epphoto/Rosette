@@ -9,7 +9,8 @@ test('Inquiry form: stable link, sources, pipeline, contact reuse, retries, spam
   const dir = await mkdtemp(join(tmpdir(), 'folio-form-'))
   process.env.APP_MODE = 'local'; process.env.DATA_DIR = dir; process.env.APP_ORIGIN = 'http://localhost:3000'
   const { handle } = await import('../server/api.ts')
-  t.after(() => rm(dir, { recursive: true, force: true }))
+  // Sending a form also emails the studio in the background; give that a moment before removing its mail folder.
+  t.after(async () => { await new Promise(r => setTimeout(r, 300)); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
   const request = (path: string, method = 'GET', cookie = '', payload?: unknown, ip = '') =>
     handle(new Request(new URL(path, 'http://localhost:3000'), { method, headers: { cookie, ...(ip ? { 'x-real-ip': ip } : {}) }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) }))
   async function ok(response: Promise<Response>, status = 200) {

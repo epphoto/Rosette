@@ -170,7 +170,7 @@ const site = () => (process.env.APP_ORIGIN || 'http://localhost:3000').replace(/
 // provider fails, tries again later with growing waits, for about two days, before marking the email failed.
 type Q = Parameters<Parameters<typeof transaction>[0]>[0]
 const RETRY_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440]
-async function enqueue(q: Q, project: string, kind: string, m: Mail) {
+export async function enqueue(q: Q, project: string | null, kind: string, m: Mail) {
   const now = Date.now()
   await q('INSERT INTO emails(id,project,kind,recipient,message,status,attempts,next_at,created) VALUES(?,?,?,?,?,?,0,?,?)', [randomUUID(), project, kind, m.to, JSON.stringify(m), 'queued', now, now])
 }
