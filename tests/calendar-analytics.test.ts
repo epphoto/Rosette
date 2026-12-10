@@ -55,8 +55,8 @@ test('Calendar and analytics: dated items, period stats, source breakdown and wo
   // --- Analytics ---
   const a = await ok(request('/api/crm/analytics?days=30', 'GET', A))
   assert.deepEqual(a.funnel, { inquiries: 3, open: 1, booked: 1, lost: 1 })
-  assert.deepEqual(a.sources[0], { name: 'Instagram', inquiries: 2, booked: 1, value: 220000 })
-  assert.deepEqual(a.sources[1], { name: 'Referral', inquiries: 1, booked: 0, value: 0 })
+  assert.deepEqual(a.sources[0], { name: 'Instagram', inquiries: 2, booked: 1, bookedInPeriod: 1, value: 220000 })
+  assert.deepEqual(a.sources[1], { name: 'Referral', inquiries: 1, booked: 0, bookedInPeriod: 0, value: 0 })
   assert.deepEqual(a.services, [{ name: 'Brand film', count: 1, value: 220000 }])
   assert.deepEqual(a.lostReasons, [{ name: 'Went with a cheaper quote', count: 1 }])
   assert.deepEqual(a.pipeline.map((p: any) => [p.stage, p.count, p.value]), [['new', 1, 460000], ['conversation', 0, 0], ['proposal', 0, 0]])

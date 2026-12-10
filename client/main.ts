@@ -1,4 +1,4 @@
-import { api, ApiError, brand, errorBox, message } from './ui.ts'
+import { api, ApiError, brand, errorBox, leaveView, message, notify } from './ui.ts'
 import type { Detail,Studio } from './ui.ts'
 import { homeView } from './home.ts'
 import { applyTheme } from './theme.ts'
@@ -9,7 +9,7 @@ import { accountSettings, dashboard, projectHeader, settings, shell } from './st
 import { fileView } from './files.ts'
 import { crmView } from './crm.ts'
 import { builder } from './builder.ts'
-import { queueHTML,setUploadCallback,taskClick } from './uploads.ts'
+import { cancelTask,queueHTML,setUploadCallback,taskClick } from './uploads.ts'
 import { resetMotion,transitionIn } from './motion.ts'
 export function mount(host:HTMLElement){
   let generation=0,timer=0,activeProject='',fileTab=false
@@ -17,6 +17,8 @@ export function mount(host:HTMLElement){
   const refresh=()=>{void route()}
   async function route(){
     const seq=++generation
+    // Let the view being left finish its pending save first (the builder's autosave), so the next view sees it.
+    await leaveView();if(seq!==generation)return
     clearTimeout(timer);activeProject='';fileTab=false;resetMotion()
     const params=new URLSearchParams(location.search),hash=location.hash.slice(1),bits=hash.split('/')
     const token=/^\/g\/([\w-]+)\/?$/.exec(location.pathname)?.[1]
@@ -52,7 +54,7 @@ export function mount(host:HTMLElement){
       let studio:Studio
       try{studio=await api('projects')}catch(e){if(e instanceof ApiError&&e.status===401){
         if(!hash){homeView(root);document.title='Rosette — Film and photo delivery for creative studios'}
-        else{authView(root,refresh)}
+        else{authView(root,refresh,'signin')}
         show();return
       }throw e}
       if(seq!==generation)return
@@ -77,7 +79,7 @@ export function mount(host:HTMLElement){
     }
   }
   const progress=()=>{const q=host.querySelector('#upload-queue');if(q)q.innerHTML=queueHTML(activeProject||undefined)}
-  const task=(e:Event)=>{const el=(e.target as Element).closest<HTMLElement>('[data-task]');if(el)taskClick(el.dataset.task!)}
+  const task=(e:Event)=>{const el=(e.target as Element).closest<HTMLElement>('[data-task]');if(el)taskClick(el.dataset.task!);const c=(e.target as Element).closest<HTMLElement>('[data-task-cancel]');if(c)void cancelTask(c.dataset.taskCancel!).then(ok=>notify(ok?'Upload cancelled':'Couldn’t remove the incomplete upload. Cancel it from its folder.'))}
   setUploadCallback(project=>{if((activeProject===project&&fileTab)||(!activeProject&&!location.pathname.startsWith('/g/')&&!document.querySelector('dialog')))refresh()})
   document.addEventListener('fp-upload',progress);host.addEventListener('click',task);window.addEventListener('hashchange',refresh);refresh()
   return ()=>{++generation;clearTimeout(timer);document.removeEventListener('fp-upload',progress);host.removeEventListener('click',task);window.removeEventListener('hashchange',refresh);setUploadCallback(()=>{})}

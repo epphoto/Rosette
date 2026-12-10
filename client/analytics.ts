@@ -1,11 +1,11 @@
 // Analytics: the overview numbers over a longer period, plus where the work comes from and where it goes.
 import { api, esc, icon, message } from './ui.ts'
-import { money, tile, type Stats } from './overview-metrics.ts'
+import { money, otherMoney, tile, type OtherMoney, type Stats } from './overview-metrics.ts'
 
 interface Row { name: string, count: number, value: number }
-interface Source { name: string, inquiries: number, booked: number, value: number }
+interface Source { name: string, inquiries: number, booked: number, bookedInPeriod: number, value: number }
 interface Analytics {
-  days: number, currency: string,
+  days: number, currency: string, other: OtherMoney[],
   funnel: { inquiries: number, open: number, booked: number, lost: number },
   pipeline: { stage: string, count: number, value: number }[],
   sources: Source[], services: Row[], lostReasons: { name: string, count: number }[],
@@ -53,12 +53,15 @@ export async function analyticsView(root: HTMLElement, period?: string) {
   const sources = a.sources.length
     ? '<div class="an-table-wrap"><table class="an-table"><thead><tr><th scope="col">Source</th><th scope="col">Inquiries</th><th scope="col">Booked</th><th scope="col">Conversion</th><th scope="col">Booked value</th></tr></thead><tbody>' +
       a.sources.map(s => '<tr><th scope="row">' + (s.name ? esc(s.name) : '<span class="subtle">No source</span>') + '</th><td>' + s.inquiries + '</td><td>' + s.booked + '</td><td>' + pct(s.booked, s.inquiries) + '</td><td>' + (s.value ? cur(s.value) : '—') + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="an-note">Inquiries, booked and conversion follow the inquiries that came in during the last ' + label + '. Booked value is every job booked in that time, including ones that first came in earlier.</p>' +
+      (a.other.length ? '<p class="an-note">' + esc(otherMoney(a.other)) + '</p>' : '') +
       (a.sources.some(s => !s.name) ? '<p class="an-note">Add a source when you log an inquiry to see which channels book.</p>' : '')
     : empty('No inquiries in the last ' + label + '.')
 
   const services = a.services.length
     ? '<ul class="an-rows">' + a.services.map(s => '<li><span>' + (s.name ? esc(s.name) : 'No service') + '</span>' + bar(s.value, maxService) + '<b>' + (s.value ? cur(s.value) : '—') + '</b><small>' + plural(s.count, 'job') + '</small></li>').join('') + '</ul>'
     : empty('No jobs booked in the last ' + label + '.')
+  const servicesNote = a.other.length ? '<p class="an-note">' + esc(otherMoney(a.other)) + '</p>' : ''
 
   const lost = a.lostReasons.length
     ? '<ul class="an-rows">' + a.lostReasons.map(r => '<li class="lost"><span>' + (r.name ? esc(r.name) : 'No reason given') + '</span>' + bar(r.count, maxLost) + '<b>' + r.count + '</b><small></small></li>').join('') + '</ul>'
@@ -67,14 +70,14 @@ export async function analyticsView(root: HTMLElement, period?: string) {
   // Booking-dependent views (revenue chart, booked by service) only appear once the period has a booking; until then one
   // short line says what will show up, instead of three empty panels repeating "nothing booked".
   const chartBox = root.querySelector<HTMLElement>('[data-chart]')!
-  if (f.booked) void import('./metric.tsx').then(m => m.mountBookedRevenue(chartBox)).catch(() => {})
+  if (f.booked || a.sources.some(s => s.bookedInPeriod)) void import('./metric.tsx').then(m => m.mountBookedRevenue(chartBox, days)).catch(e => console.error('Revenue chart failed:', e))
   else chartBox.closest('section')!.hidden = true
   const waiting = [!f.booked ? 'booked revenue over time' : '', !a.services.length ? 'booked work by service' : '', !a.lostReasons.length ? 'reasons jobs were lost' : ''].filter(Boolean)
   const later = waiting.length ? '<p class="an-later">' + icon('grid', 15) + '<span>' + (f.inquiries ? 'Once ' + (f.booked ? 'more jobs are booked or lost' : 'a job is booked or lost') + ' in the last ' + label + ', you’ll also see ' : 'As inquiries come in, you’ll also see ') + waiting.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.</span></p>' : ''
   const section = (id: string, title: string, sub: string, body: string) => '<section class="an-card" aria-labelledby="an-' + id + '"><header class="an-head"><h2 id="an-' + id + '">' + title + '</h2><span class="subtle">' + sub + '</span></header>' + body + '</section>'
-  const rest = [a.services.length ? section('services', 'Booked by service', 'Last ' + label, services) : '', a.lostReasons.length ? section('lost', 'Why jobs were lost', 'Inquiries in the last ' + label, lost) : ''].filter(Boolean)
+  const rest = [a.services.length || a.other.length ? section('services', 'Booked by service', 'Last ' + label, services + servicesNote) : '', a.lostReasons.length ? section('lost', 'Why jobs were lost', 'Inquiries in the last ' + label, lost) : ''].filter(Boolean)
   detail.innerHTML =
     '<div class="an-pair">' + section('funnel', 'Inquiries', plural(f.inquiries, 'inquiry').replace('inquirys', 'inquiries') + ' in the last ' + label, funnel) + section('pipeline', 'Open pipeline', 'Right now', pipeline) + '</div>' +
-    (f.inquiries ? section('sources', 'Where your work comes from', 'Inquiries in the last ' + label + ', by source', sources) : '') +
+    (f.inquiries || a.sources.length ? section('sources', 'Where your work comes from', 'Inquiries in the last ' + label + ', by source', sources) : '') +
     (rest.length ? '<div class="an-pair">' + rest.join('') + '</div>' : '') + later
 }

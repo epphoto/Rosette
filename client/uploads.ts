@@ -1,5 +1,5 @@
 import { api, bytes, esc, icon, message } from './ui.ts'
-type Task={key:string;project:string;folder:string;file:File;loaded:number;status:string;error:string;paused:boolean;xhr?:XMLHttpRequest}
+type Task={key:string;project:string;folder:string;file:File;loaded:number;status:string;error:string;paused:boolean;xhr?:XMLHttpRequest;asset?:string;cancelled?:boolean}
 export const tasks:Task[]=[]
 let running=0
 export let onComplete=(_project:string)=>{}
@@ -40,6 +40,7 @@ async function run(t:Task){
     if(t.paused)throw Error('Upload paused.')
     t.status='Uploading';t.loaded=0;paint()
     const init=await api('projects/'+t.project+'/upload','POST',{name:file.name,mime:file.type,bytes:file.size,folder:t.folder,fingerprint:identity})
+    t.asset=init.id
     const done=new Set<number>(init.parts),count=Math.ceil(file.size/init.partSize)
     let committed=0
     for(const n of done)committed+=Math.min(init.partSize,file.size-(n-1)*init.partSize)
@@ -58,7 +59,7 @@ async function run(t:Task){
     t.loaded=file.size;t.status='Complete';onComplete(t.project)
     // The file now shows in its folder, so the finished row only lingers briefly.
     setTimeout(()=>{const i=tasks.indexOf(t);if(i>=0&&t.status==='Complete'){tasks.splice(i,1);paint()}},2500).unref?.()
-  }catch(e){t.status=t.paused?'Paused':'Failed';t.error=message(e)}
+  }catch(e){if(t.cancelled)return;t.status=t.paused?'Paused':'Failed';t.error=message(e)}
   finally{t.xhr=undefined;running--;paint();pump()}
 }
 function pump(){const next=tasks.find(t=>t.status==='Queued');if(next&&running<2){void run(next);pump()}}
@@ -78,7 +79,7 @@ export function queueHTML(project?:string){
   const list=tasks.filter(t=>(!project||t.project===project)&&t.status!=='Complete')
   if(!list.length)return ''
   return '<div class="upload-queue">'+list.map(t=>'<div class="upload-row"><div class="upload-name"><b>'+esc(t.file.name)+'</b><small>'+esc(t.status==='Failed'?t.error:t.status)+' · '+bytes(t.loaded)+' / '+bytes(t.file.size)+'</small><progress max="'+t.file.size+'" value="'+t.loaded+'"></progress></div>'+
-    (['Failed','Paused','Checking file','Uploading','Queued'].includes(t.status)?'<button class="plain" data-task="'+t.key+'">'+(['Failed','Paused'].includes(t.status)?'Resume':'Pause')+'</button>':icon('check'))+'</div>').join('')+'</div>'
+    (['Failed','Paused','Checking file','Uploading','Queued'].includes(t.status)?'<button class="plain" data-task="'+t.key+'">'+(['Failed','Paused'].includes(t.status)?'Resume':'Pause')+'</button><button class="plain danger" data-task-cancel="'+t.key+'" aria-label="Cancel upload of '+esc(t.file.name)+'">Cancel</button>':icon('check'))+'</div>').join('')+'</div>'
 }
 export function taskClick(key:string){
   const t=tasks.find(x=>x.key===key);if(!t)return
@@ -86,4 +87,16 @@ export function taskClick(key:string){
   else{t.paused=true;t.xhr?.abort();if(t.status==='Queued')t.status='Paused'}
   paint()
 }
+// Cancel for good: stop the transfer, drop it from the queue and delete the server's incomplete upload (its saved parts
+// and the storage it reserved). Resolves false if the server couldn't delete it; the file then still shows as
+// incomplete in its folder, where it can be cancelled again.
+export async function cancelTask(key:string){
+  const t=tasks.find(x=>x.key===key);if(!t)return true
+  t.cancelled=true;t.paused=true;t.xhr?.abort()
+  tasks.splice(tasks.indexOf(t),1);paint()
+  if(!t.asset)return true
+  try{await api('files/'+t.asset+'/delete','POST',{});onComplete(t.project);return true}catch{return false}
+}
+// The file list's own Cancel (an incomplete upload with no transfer running, or one that is): stop any transfer of it.
+export function forgetAsset(asset:string){const t=tasks.find(x=>x.asset===asset);if(t){t.cancelled=true;t.paused=true;t.xhr?.abort();tasks.splice(tasks.indexOf(t),1);paint()}}
 export function clearTasks(){for(const t of tasks){t.paused=true;t.xhr?.abort();if(t.status==='Queued')t.status='Paused'}tasks.length=0}

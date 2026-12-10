@@ -3,7 +3,8 @@
 import { api, esc, icon, message, notify } from './ui.ts'
 
 export type WidgetId = 'revenue' | 'completed' | 'conversion' | 'average' | 'chart'
-interface Period { revenue: number, priced: number, booked: number, completed: number, inquiries: number, converted: number }
+export interface OtherMoney { currency: string, cents: number, count: number }
+interface Period { revenue: number, priced: number, unpriced?: number, booked: number, completed: number, inquiries: number, converted: number, other?: OtherMoney[] }
 export interface Stats { days: number, currency: string, current: Period, previous: Period, widgets: WidgetId[] }
 
 export const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
@@ -17,6 +18,8 @@ export const WIDGETS: { id: WidgetId, label: string, hint: string }[] = [
 ]
 
 export const money = (cents: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100)
+// Bookings in other currencies, said out loud instead of silently left out of the main-currency totals.
+export const otherMoney = (other: OtherMoney[] | undefined) => other?.length ? 'Plus ' + other.map(o => money(o.cents, o.currency)).join(', ') + ' in other currencies (' + other.reduce((n, o) => n + o.count, 0) + ' ' + (other.reduce((n, o) => n + o.count, 0) === 1 ? 'job' : 'jobs') + '), not included.' : ''
 const rate = (p: Period) => p.inquiries ? p.converted / p.inquiries : null
 const average = (p: Period) => p.priced ? p.revenue / p.priced : null
 
@@ -37,8 +40,9 @@ export function tile(id: WidgetId, s: Stats, removable = true) {
   let value = '', foot = ''
   // A real zero and an unavailable value read differently: each footer says why the number is what it is.
   const why = (t: string) => '<span class="ov-delta-none">' + t + '</span>'
-  const unpriced = c.booked - c.priced
-  if (id === 'revenue') { value = money(c.revenue, currency); foot = !c.booked ? why('No jobs booked in this period') : !c.revenue ? why(c.booked + ' booked, no price set') : change(c.revenue, p.revenue, days) + (unpriced > 0 ? ' · ' + unpriced + ' without a price' : '') }
+  const unpriced = c.unpriced ?? c.booked - c.priced
+  if (id === 'revenue') { value = money(c.revenue, currency); foot = !c.booked ? why('No jobs booked in this period') : !c.revenue ? why(c.booked + ' booked, no price set') : change(c.revenue, p.revenue, days) + (unpriced > 0 ? ' · ' + unpriced + ' without a price' : '')
+    if (c.other?.length) foot += '<span class="ov-other">' + esc(otherMoney(c.other)) + '</span>' }
   if (id === 'completed') { value = c.completed.toLocaleString(); foot = c.completed ? change(c.completed, p.completed, days) : why('No galleries published in this period') }
   if (id === 'conversion') { const r = rate(c); value = r === null ? '—' : (r * 100).toFixed(r * 100 % 1 ? 1 : 0) + '%'; foot = r === null ? why('No inquiries in this period') : why(c.converted + ' of ' + c.inquiries + ' ' + (c.inquiries === 1 ? 'inquiry' : 'inquiries') + ' booked') }
   if (id === 'average') { const a = average(c); value = a === null ? '—' : money(Math.round(a), currency); foot = a === null ? why(c.booked ? 'Booked jobs have no price yet' : 'No priced bookings in this period') : change(a, average(p), days) }

@@ -6,7 +6,7 @@ type Query=Parameters<Parameters<typeof transaction>[0]>[0]
 import { fail, json, opaque, raster, str, ticket, unticket } from './util.ts'
 import * as storage from './storage.ts'
 import { user } from './auth.ts'
-import { closed, emailsFor, expiryFields, heartsFor, liveProject, notesFor, recipients } from './replies.ts'
+import { closed, emailsFor, expiryFields, heartsFor, liveProject, notesFor, recipients, visitorHearts, visitorId } from './replies.ts'
 import { availability, kindOf, summarize, type FileLite } from '../client/versions.ts'
 import type { Kind } from '../client/versions.ts'
 
@@ -37,7 +37,7 @@ export async function projectDetail(p:Row){
   // What the client has said back: the photos they loved and their notes. And when the link closes.
   const [hearts,notes,emails]=await Promise.all([heartsFor(p.id),notesFor(p.id),emailsFor(p.id)])
   // The reminder goes to the address typed in the builder, else the linked client's. Empty: no reminder can be sent.
-  return {...projectView(p,kindMap(files),files.map(a=>({id:String(a.id),mime:String(a.mime||''),name:String(a.filename||''),state:String(a.state)}))),hearts,notes,reminderTo:p.reminder_email||who.email,recipients:who.choices,emails,expires:p.expires_day||'',expired:closed(p),reminderEmail:p.reminder_email||'',files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:who.email}
+  return {...projectView(p,kindMap(files),files.map(a=>({id:String(a.id),mime:String(a.mime||''),name:String(a.filename||''),state:String(a.state)}))),hearts,notes,reminderTo:p.reminder_email||who.email,recipients:who.choices,emails,expires:p.expires_day||'',expiresAt:p.expires_at==null?0:Number(p.expires_at),reminded:Number(p.reminded||0),expired:closed(p),reminderEmail:p.reminder_email||'',files:files.map(assetView),folders:JSON.parse(p.folders),draft:JSON.parse(p.draft),live:p.live?JSON.parse(p.live):null,token:p.token||'',downloads:!!p.downloads,revision:p.revision,job:job?{id:job.id,title:job.title,stage:job.stage}:null,clientEmail:who.email}
 }
 export function projectFields(b:Row){
   const date=str(b.date||'',10,'date',true)
@@ -90,9 +90,33 @@ async function clientRef(id:unknown,owner:string){
   const [c]=await query('SELECT id FROM clients WHERE id=? AND owner=?',[id,owner])
   return c?c.id as string:null
 }
+// Deletes stored objects after their rows are gone. A storage failure isn't ignored: whatever couldn't be removed is
+// written to storage_cleanup, and the worker keeps retrying it, so an outage doesn't leave billed files behind.
 async function purge(files:Row[]){
-  await storage.removeObjects(files.flatMap(a=>[a.object_key,a.preview,a.poster])).catch(()=>{})
-  for(const a of files)if(a.state==='uploading')await storage.cleanup(a,true).catch(()=>{})
+  const keys=files.flatMap(a=>[a.object_key,a.preview,a.poster]).filter(Boolean)
+  try{await storage.removeObjects(keys)}catch(e){await laterCleanup(keys.map(k=>({key:k,upload:''})),e)}
+  for(const a of files)if(a.state==='uploading'&&a.upload_id)await storage.cleanup(a,true).catch(e=>laterCleanup([{key:a.object_key,upload:a.upload_id}],e))
+}
+const errorText=(e:unknown)=>(e instanceof Error?e.message:String(e)).slice(0,300)
+async function laterCleanup(items:{key:string,upload:string}[],e:unknown){
+  console.error('Storage delete failed; will retry:',errorText(e))
+  const now=Date.now()
+  for(const i of items)await query('INSERT INTO storage_cleanup(id,object_key,upload_id,attempts,next_at,last_error,created) VALUES(?,?,?,1,?,?,?)',[randomUUID(),i.key,i.upload,now+5*60000,errorText(e),now])
+}
+// Worker: retry failed deletions with growing gaps (5 minutes up to a day). Missing objects count as deleted.
+export async function retryStorageCleanup(){
+  const due=await query('SELECT * FROM storage_cleanup WHERE next_at<=? ORDER BY next_at LIMIT 200',[Date.now()])
+  for(const r of due){
+    try{
+      if(r.upload_id)await storage.cleanup({object_key:r.object_key,upload_id:r.upload_id},true).catch(e=>{if(!/NoSuchUpload/i.test(errorText(e)))throw e})
+      else await storage.removeObjects([r.object_key])
+      await query('DELETE FROM storage_cleanup WHERE id=?',[r.id])
+    }catch(e){
+      const n=Number(r.attempts)+1
+      await query('UPDATE storage_cleanup SET attempts=?,next_at=?,last_error=? WHERE id=?',[n,Date.now()+Math.min(1440,5*2**Math.min(n,9))*60000,errorText(e),r.id])
+    }
+  }
+  return due.length
 }
 // Drops a removed file from the saved draft so the builder never points at missing media.
 function withoutFile(draftJson:string,id:string){
@@ -266,7 +290,9 @@ export async function editorial(p:Row,action:string,b:Row){
     if(!(await query('UPDATE projects SET folders=? WHERE id=? AND folders=? RETURNING id',[JSON.stringify(folders.filter(f=>f!==name)),p.id,p.folders])).length)fail(409,'Folders changed. Reload and try again.')
   }else if(action==='expiry'){
     const e=expiryFields(b)
-    await query('UPDATE projects SET expires_at=?,expires_day=?,reminder_email=?,reminded=? WHERE id=?',[e.at,e.day,e.email,e.reminded,p.id])
+    // Changing only the reminder address keeps track of what was already sent, so nobody gets the same email twice.
+    const reminded=e.day&&e.day===p.expires_day?Number(p.reminded):e.reminded
+    await query('UPDATE projects SET expires_at=?,expires_day=?,reminder_email=?,reminded=? WHERE id=?',[e.at,e.day,e.email,reminded,p.id])
   }else if(action==='downloads'){
     if(typeof b.enabled!=='boolean')fail(400,'Set a download preference.')
     if(!b.enabled&&p.live){
@@ -301,7 +327,7 @@ async function unreachable(project:string,d:Draft,downloads:boolean){
   return rows.filter(a=>ids.has(a.id)&&!(a.state==='ready'&&(a.preview||a.poster))&&!(a.state==='processing'&&media(a))).map(a=>String(a.filename))
 }
 const names=(list:string[])=>list.slice(0,3).map(n=>'“'+n+'”').join(', ')+(list.length>3?' and '+(list.length-3)+' more':'')
-export async function gallery(token:string,preview?:Row){
+export async function gallery(token:string,preview?:Row,visitor=''){
   const p=preview||await liveProject(token)
   const draft:Draft=JSON.parse(preview?p.draft:p.live)
   const ids=new Set(draft.sections.flatMap(s=>s.items))
@@ -309,7 +335,7 @@ export async function gallery(token:string,preview?:Row){
   const files=(await query("SELECT * FROM assets WHERE project=? AND state<>'uploading'",[p.id])).filter(a=>ids.has(a.id)).map(a=>{const {folder,...safe}=assetView(a);return safe})
   // The creator's preview says whether it shows the draft or the version the client link opens.
   const extra=preview?{published:!!p.live,pending:!!p.live&&p.live!==p.draft,liveCount:p.live?(JSON.parse(p.live) as Draft).sections.reduce((n,s)=>n+s.items.length,0):0}:{}
-  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,expires:p.expires_day||'',hearts:await heartsFor(p.id),...draft,files,...extra})
+  return json({title:p.title,date:p.date,cover:p.cover,workspace:w,downloads:!!p.downloads,expires:p.expires_day||'',hearts:preview?await heartsFor(p.id):await visitorHearts(p.id,visitorId(visitor)),...draft,files,...extra})
 }
 async function permitted(req:Request,id:string,kind:string,audience:string){
   if(!['preview','poster','original'].includes(kind))fail(404,'File unavailable.')

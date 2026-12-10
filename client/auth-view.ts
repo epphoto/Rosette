@@ -1,9 +1,11 @@
 import { api, brand, busyForm, esc, icon } from './ui.ts'
-export function authView(root:HTMLElement,done:()=>void){
-  const mode=new URLSearchParams(location.search).has('reset')?'reset':new URLSearchParams(location.search).has('confirm')?'confirm':location.hash==='#signin'?'signin':location.hash==='#forgot'?'forgot':'signup'
+// forced: 'signin' when a signed-out visitor (often one whose session expired) opens a page inside the studio. They get
+// the sign-in form, not signup, and land back on that page afterwards.
+export function authView(root:HTMLElement,done:()=>void,forced?:'signin'){
+  const mode=forced||(new URLSearchParams(location.search).has('reset')?'reset':new URLSearchParams(location.search).has('confirm')?'confirm':location.hash==='#signin'?'signin':location.hash==='#forgot'?'forgot':'signup')
   const signup=mode==='signup',signin=mode==='signin',forgot=mode==='forgot',reset=mode==='reset'
   const title=signup?'Create your workspace':signin?'Welcome back':forgot?'Reset your password':reset?'Set a new password':'Confirm your account'
-  const sub=signup?'Storage, client galleries and client tracking for videographers and photographers.':signin?'Sign in to your creative workspace.':forgot?'Enter your email to receive a password reset link.':reset?'Choose a new password for your workspace.':'Finish verifying your email to open your workspace.'
+  const sub=signup?'Storage, client galleries and client tracking for videographers and photographers.':forced?'You’re signed out. Sign in to pick up where you left off.':signin?'Sign in to your creative workspace.':forgot?'Enter your email to receive a password reset link.':reset?'Choose a new password for your workspace.':'Finish verifying your email to open your workspace.'
   const busy=signup?'Creating workspace…':signin?'Signing in…':forgot?'Sending link…':reset?'Saving…':'Confirming…'
   const newPassword=signup||reset
   // Sign-up uses the art panel to answer "what do I get, and what does it cost?" right beside the form.
@@ -26,6 +28,6 @@ export function authView(root:HTMLElement,done:()=>void){
     const q=new URLSearchParams(location.search)
     const res=await api('auth/'+mode,'POST',{...data,token:q.get(mode)||''})
     if(res.message||reset){form.innerHTML='<div class="notice" role="status">'+icon('check')+'<span>'+esc(res.message||'Password saved. Sign in with your new password.')+'</span></div><a class="secondary" href="/#signin">Back to sign in</a>';return}
-    history.replaceState(null,'','/');done()
+    history.replaceState(null,'','/'+(forced?location.hash:''));done()
   })
 }

@@ -41,9 +41,16 @@ async function limit(key: string, max: number) {
   if (Number(row.n) > max) fail(429, 'That’s a lot of taps. Try again in a few minutes.')
 }
 
+// The creator sees every loved photo, whoever loved it; each visitor sees and changes only their own.
 export async function heartsFor(project: string) {
-  return (await query('SELECT asset FROM hearts WHERE project=? ORDER BY created', [project])).map(r => String(r.asset))
+  return (await query('SELECT asset,MIN(created) AS first FROM hearts WHERE project=? GROUP BY asset ORDER BY first', [project])).map(r => String(r.asset))
 }
+export async function visitorHearts(project: string, visitor: string) {
+  if (!visitor) return []
+  return (await query('SELECT asset FROM hearts WHERE project=? AND visitor=? ORDER BY created', [project, visitor])).map(r => String(r.asset))
+}
+// A random id the visitor's browser keeps for this site. Anything else counts as no visitor (nothing loved yet).
+export const visitorId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v) ? v : ''
 export async function notesFor(project: string) {
   return (await query('SELECT id,reaction,message,name,created FROM notes WHERE project=? ORDER BY created DESC LIMIT 50', [project]))
     .map(n => ({ id: n.id, reaction: n.reaction, label: REACTIONS[n.reaction] || '', message: n.message, name: n.name, created: Number(n.created) }))
@@ -51,7 +58,7 @@ export async function notesFor(project: string) {
 
 export async function galleryAction(req: Request, token: string, action: string, ip: string) {
   const p = await liveProject(token), live: Draft = JSON.parse(p.live)
-  if (action === 'zip' && req.method === 'GET') return zip(p, live, new URL(req.url).searchParams.get('loved') === '1')
+  if (action === 'zip' && req.method === 'GET') { const q = new URL(req.url).searchParams; return zip(p, live, q.get('loved') === '1', visitorId(q.get('v'))) }
   if (req.method !== 'POST') fail(404, 'Not found.')
   const b = await body(req)
   if (action === 'heart') {
@@ -59,9 +66,11 @@ export async function galleryAction(req: Request, token: string, action: string,
     const id = String(b.file || '')
     if (!live.sections.some(s => s.items.includes(id))) fail(404, 'File unavailable.')
     if (typeof b.on !== 'boolean') fail(400, 'Say whether the photo is loved.')
-    if (b.on) await query('INSERT INTO hearts(project,asset,created) VALUES(?,?,?) ON CONFLICT(project,asset) DO NOTHING', [p.id, id, Date.now()])
-    else await query('DELETE FROM hearts WHERE project=? AND asset=?', [p.id, id])
-    return json({ hearts: await heartsFor(p.id) })
+    const visitor = visitorId(b.visitor)
+    if (!visitor) fail(400, 'Refresh the page and try again.')
+    if (b.on) await query('INSERT INTO hearts(project,asset,visitor,created) VALUES(?,?,?,?) ON CONFLICT(project,asset,visitor) DO NOTHING', [p.id, id, visitor, Date.now()])
+    else await query('DELETE FROM hearts WHERE project=? AND asset=? AND visitor=?', [p.id, id, visitor])
+    return json({ hearts: await visitorHearts(p.id, visitor) })
   }
   if (action === 'note') {
     // A reaction sends at once; the words and name can follow, on the same note, with the edit ticket it returns.
@@ -87,9 +96,9 @@ export async function galleryAction(req: Request, token: string, action: string,
   fail(404, 'Not found.')
 }
 
-async function zip(p: Row, live: Draft, loved: boolean) {
+async function zip(p: Row, live: Draft, loved: boolean, visitor: string) {
   if (!p.downloads) fail(403, 'Downloads are turned off for this gallery.')
-  const want = loved ? new Set(await heartsFor(p.id)) : null
+  const want = loved ? new Set(await visitorHearts(p.id, visitor)) : null
   const assets = new Map((await query("SELECT id,filename,object_key,bytes FROM assets WHERE project=? AND state<>'uploading'", [p.id])).map(a => [a.id, a]))
   // In the creator's order. With more than one section, each gets its own folder in the archive.
   const filled = live.sections.filter(s => s.items.some(id => assets.has(id) && (!want || want.has(id))))
@@ -128,7 +137,10 @@ export function expiryFields(b: Row) {
   if (at > Date.now() + 3 * 366 * DAY) fail(400, 'Choose a date within three years.')
   const email = str(b.email ?? '', 254, 'email', true).trim().toLowerCase()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email for the reminder.')
-  return { day, at, email, reminded: stage(at) }
+  // A date set inside the reminder window still gets its reminder: the most recent one due goes out on the worker's next
+  // round (within a few minutes), instead of being counted as already sent. Five days out, the week-out email goes now
+  // and the last-day one the day before; a day out, the last-day email goes now.
+  return { day, at, email, reminded: Math.max(0, stage(at) - 1) }
 }
 // 0: more than a week left. 1: within a week (the first reminder). 2: the last day or so (the second).
 const stage = (at: number) => { const left = at - Date.now(); return left <= 36 * 3600000 ? 2 : left <= 7 * DAY ? 1 : 0 }
@@ -207,8 +219,8 @@ export async function sendDueEmails() {
   const fresh = await query('SELECT p.id,p.title,p.client,p.notified_at,w.email AS studio_email,MAX(x.created) AS latest FROM projects p JOIN workspaces w ON w.id=p.owner JOIN (SELECT project,created FROM hearts UNION ALL SELECT project,created FROM notes) x ON x.project=p.id WHERE x.created>p.notified_at GROUP BY p.id,p.title,p.client,p.notified_at,w.email')
   for (const p of fresh) {
     if (Number(p.latest) > quiet) continue
-    const [h] = await query('SELECT COUNT(*) AS n FROM hearts WHERE project=?', [p.id])
-    const [nh] = await query('SELECT COUNT(*) AS n FROM hearts WHERE project=? AND created>?', [p.id, p.notified_at])
+    const [h] = await query('SELECT COUNT(DISTINCT asset) AS n FROM hearts WHERE project=?', [p.id])
+    const [nh] = await query('SELECT COUNT(DISTINCT asset) AS n FROM hearts WHERE project=? AND created>? AND asset NOT IN (SELECT asset FROM hearts WHERE project=? AND created<=?)', [p.id, p.notified_at, p.id, p.notified_at])
     const notes = (await query('SELECT reaction,message,name FROM notes WHERE project=? AND created>? ORDER BY created', [p.id, p.notified_at])).map(n => ({ label: REACTIONS[n.reaction] || '', message: n.message, name: n.name }))
     await transaction(async q => {
       if (!(await q('UPDATE projects SET notified_at=? WHERE id=? AND notified_at=? RETURNING id', [now, p.id, p.notified_at])).length) return

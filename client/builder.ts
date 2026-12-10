@@ -1,4 +1,4 @@
-import { DEMO, api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify } from './ui.ts'
+import { DEMO, api, confirmDialog, copyLink, dialog, esc, icon, mediaPath, message, notify, onLeave } from './ui.ts'
 import type { Asset, Detail, Draft } from './ui.ts'
 import { steps } from './studio.ts'
 import { addable, changeList, kindOf, summarize, versionLine } from './versions.ts'
@@ -113,12 +113,20 @@ export function builder(root:HTMLElement,p:Detail,review=false){
       :e.status==='queued'?'A reminder to <b>'+esc(e.to)+'</b> is about to go out.':''
     return text?'<small class="reminder-status'+(e.status==='failed'||e.status==='retrying'?' warn':'')+'" role="status">'+text+'</small>':''
   }
+  // When the reminders actually go out, from the time left and what's already been sent. A date set less than a week
+  // away gets one reminder straight away rather than none (the worker sends within a few minutes of publishing).
+  function schedule(){
+    const left=p.expiresAt-Date.now(),DAY=86400000,soon=p.published?'within a few minutes':'when you publish'
+    if(!p.expiresAt||left>7*DAY)return 'a week before and the day before'
+    if(left>1.5*DAY)return p.reminded>=1?'again the day before (the week-out reminder already went)':soon+', and again the day before'
+    return p.reminded>=2?'nothing more: the last-day reminder already went':'a last-day reminder '+soon
+  }
   function expirySetting(){
     const on=!!p.expires,email=p.reminderEmail||p.clientEmail,fromClient=!p.reminderEmail&&!!p.clientEmail
     const when=p.published?'Saving a date applies to the live link right away.':'The date applies once you publish.'
     // Several contacts and none on the job: Rosette doesn't guess; the creator picks one (the list offers them).
     const choose=!email&&p.recipients.length>1
-    const reminder=p.expired?'':email?'Reminder: Rosette emails <b>'+esc(email)+'</b>'+(fromClient?' (the job’s contact)':'')+' a week before and the day before.':choose?'<b>No reminder will be sent</b> until you choose who gets it: this client has '+p.recipients.length+' contacts.':'<b>No reminder will be sent</b>: add your client’s email to send one.'+(p.clientId?'':' This project isn’t linked to a client record.')+' The link still closes on the date.'
+    const reminder=p.expired?'':email?'Reminder: Rosette emails <b>'+esc(email)+'</b>'+(fromClient?' (the job’s contact)':'')+' '+schedule()+'.':choose?'<b>No reminder will be sent</b> until you choose who gets it: this client has '+p.recipients.length+' contacts.':'<b>No reminder will be sent</b>: add your client’s email to send one.'+(p.clientId?'':' This project isn’t linked to a client record.')+' The link still closes on the date.'
     return '<div class="expiry-setting"><label class="check-line"><input type="checkbox" data-expiry-on '+(on?'checked':'')+'>Close the link on a date</label>'+
       (on?'<div class="expiry-fields"><label>Last day<input type="date" data-expiry-day min="'+plusDays(1)+'" value="'+esc(p.expires)+'"></label><label>Reminder email<input type="email" data-expiry-email placeholder="client@email.com" value="'+esc(email)+'" autocomplete="off"'+(p.recipients.length?' list="reminder-contacts"':'')+'></label>'+(p.recipients.length?'<datalist id="reminder-contacts">'+p.recipients.map(r=>'<option value="'+esc(r.email)+'">'+esc(r.name)+'</option>').join('')+'</datalist>':'')+'</div><small>'+(p.expired?'<b>Closed on '+esc(longDate(p.expires))+'.</b> Pick a later date to reopen it.':'Closes at the end of '+esc(longDate(p.expires))+'. '+when)+'</small><small class="reminder-line'+(email||p.expired?'':' warn')+'">'+reminder+'</small>'+delivery():'<small>Off: the link stays open until you unpublish it. If you set a date, Rosette can email your client before it closes.</small>')+'</div>'
   }
@@ -227,8 +235,17 @@ export function builder(root:HTMLElement,p:Detail,review=false){
     const t=e.target as HTMLElement|null;if(t?.closest?.('input,textarea'))return
     e.preventDefault();const run=lastUndo;lastUndo=null;document.getElementById('toast')?.setAttribute('hidden','');run()
   }
-  const flush=()=>{if(root.isConnected)return;window.removeEventListener('hashchange',flush);window.removeEventListener('beforeunload',unload);document.removeEventListener('keydown',onKey);if(dirty){clearTimeout(timer);void api('projects/'+p.id+'/draft','POST',{draft,revision:p.revision}).catch(()=>{})}}
-  window.addEventListener('hashchange',()=>setTimeout(flush,0))
+  // The router calls this before any other view replaces the builder (a link, Back, or a refresh of this one). It waits
+  // for a save already in flight, then saves what's left with the revision that save returned, and removes the page
+  // listeners. A save that fails says so instead of vanishing.
+  onLeave(async()=>{
+    window.removeEventListener('beforeunload',unload);document.removeEventListener('keydown',onKey)
+    clearTimeout(timer)
+    while(saving||busy)await new Promise(r=>setTimeout(r,50))
+    if(!dirty)return
+    try{p=await api<Detail>('projects/'+p.id+'/draft','POST',{draft,revision:p.revision});dirty=false}
+    catch(e){notify('Your last gallery change wasn’t saved: '+message(e))}
+  })
   window.addEventListener('beforeunload',unload)
   document.addEventListener('keydown',onKey)
 

@@ -1,6 +1,6 @@
 import { api, busyForm, bytes, confirmDialog, dialog, esc, icon, mediaPath, message, notify, timeText } from './ui.ts'
 import type { Asset, Detail } from './ui.ts'
-import { enqueue, queueHTML, renameQueued } from './uploads.ts'
+import { enqueue, forgetAsset, queueHTML, renameQueued } from './uploads.ts'
 const states:Record<string,string>={ready:'Ready',processing:'Preparing preview',failed:'Preview failed',uploading:'Incomplete — reselect to resume'}
 const preferences=new Map<string,string>()
 // Final Deliverables (and the older starter folders) stay; any other folder, "New Folder" included, can be deleted when empty.
@@ -33,14 +33,16 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
         '<div class="file-drop-hint" aria-hidden="true">'+icon('upload',26)+'<b>Drop to upload to '+esc(folderLabel(folder))+'</b><small>Private · Resumes if interrupted</small></div>'
       :'<div class="section-title"><h2>'+esc(folderLabel(folder))+'<button type="button" class="icon folder-rename" data-renamefolder aria-label="Rename folder" title="Rename folder">'+icon('edit',16)+'</button>'+'</h2><span class="subtle">'+plural(inFolder.length,'file')+(!inFolder.length&&p.folders.length>1&&!DEFAULTS.includes(folder)?' · <button class="inline-link" data-delfolder>Delete this empty folder</button>':'')+'</span></div>'+'<div class="dropzone" tabindex="0" role="button" aria-label="Upload files to '+esc(folderLabel(folder))+'">'+icon('upload',26)+'<b>Drop files here, or <u>browse</u></b><small>Uploading to <strong>'+esc(folderLabel(folder))+'</strong> · Private · Resumes if interrupted</small></div><input hidden type="file" multiple id="uploads"><div id="upload-queue">'+queueHTML(p.id)+'</div>')+
       '<div id="files"></div></section></div>'
+    // An incomplete upload holds its reserved storage until it finishes or is cancelled here.
+    const cancelBtn=(f:Asset)=>f.state==='uploading'?'<button type="button" class="plain danger" data-cancel-upload="'+esc(f.id)+'">Cancel upload</button>':''
     const check=(f:Asset)=>f.state==='uploading'?'':'<input type="checkbox" class="file-check" data-sel="'+esc(f.id)+'" aria-label="Select '+esc(f.name)+'" '+(selected.has(f.id)?'checked':'')+'>'
     function rows(){
       const matches=inFolder.filter(f=>f.name.toLowerCase().includes(search.toLowerCase()))
       const box=root.querySelector('#files')!
       if(!matches.length){box.innerHTML='<p class="quiet">'+(search?'No matching files.':'Files uploaded to this folder will appear here.')+'</p>';bar();return}
       // Grid: thumbnails big enough to tell similar frames apart. List: names and metadata. Both keep selection and options.
-      box.innerHTML=view==='grid'?'<ul class="file-grid">'+matches.map(f=>'<li class="file-card'+(selected.has(f.id)?' is-selected':'')+'">'+check(f)+'<button type="button" class="file-card-art" '+(f.state!=='uploading'?'data-manage="'+f.id+'"':'disabled')+' aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img alt="" loading="lazy" src="'+mediaPath(f.id,'poster')+'">':'<span class="file-card-blank">'+icon(f.mime.startsWith('video')?'film':'file',26)+'</span>')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button><b title="'+esc(f.name)+'">'+esc(f.name)+'</b><small>'+meta(f)+'</small>'+(f.state==='failed'?'<button data-retry="'+f.id+'" class="plain">Retry preview</button>':'')+'</li>').join('')+'</ul>'
-        :'<div class="file-rows">'+matches.map(f=>'<div class="file-row">'+check(f)+'<span class="file-icon">'+(f.poster?'<img alt="" src="'+mediaPath(f.id,'poster')+'">':icon(f.mime.startsWith('video')?'film':'file',21))+'</span><div class="file-info"><b>'+esc(f.name)+'</b><small>'+meta(f)+'</small></div>'+(f.state==='failed'?'<button data-retry="'+f.id+'" class="plain">Retry preview</button>':'')+(f.state!=='uploading'?'<button class="icon" data-manage="'+f.id+'" aria-label="Options for '+esc(f.name)+'">'+icon('more',18)+'</button>':'')+'</div>').join('')+'</div>'
+      box.innerHTML=view==='grid'?'<ul class="file-grid">'+matches.map(f=>'<li class="file-card'+(selected.has(f.id)?' is-selected':'')+'">'+check(f)+'<button type="button" class="file-card-art" '+(f.state!=='uploading'?'data-manage="'+f.id+'"':'disabled')+' aria-label="Open '+esc(f.name)+'">'+(f.poster?'<img alt="" loading="lazy" src="'+mediaPath(f.id,'poster')+'">':'<span class="file-card-blank">'+icon(f.mime.startsWith('video')?'film':'file',26)+'</span>')+(f.duration?'<span class="duration">'+timeText(f.duration)+'</span>':'')+'</button><b title="'+esc(f.name)+'">'+esc(f.name)+'</b><small>'+meta(f)+'</small>'+(f.state==='failed'?'<button data-retry="'+f.id+'" class="plain">Retry preview</button>':'')+cancelBtn(f)+'</li>').join('')+'</ul>'
+        :'<div class="file-rows">'+matches.map(f=>'<div class="file-row">'+check(f)+'<span class="file-icon">'+(f.poster?'<img alt="" src="'+mediaPath(f.id,'poster')+'">':icon(f.mime.startsWith('video')?'film':'file',21))+'</span><div class="file-info"><b>'+esc(f.name)+'</b><small>'+meta(f)+'</small></div>'+(f.state==='failed'?'<button data-retry="'+f.id+'" class="plain">Retry preview</button>':'')+cancelBtn(f)+(f.state!=='uploading'?'<button class="icon" data-manage="'+f.id+'" aria-label="Options for '+esc(f.name)+'">'+icon('more',18)+'</button>':'')+'</div>').join('')+'</div>'
       bar()
     }
     // The selection bar: how many are chosen, Select all (like the gallery picker), and where they can go.
@@ -125,6 +127,12 @@ export function fileView(root:HTMLElement,p:Detail,refresh:()=>void){
         await api('projects/'+p.id+'/folder-delete','POST',{name:folder});preferences.delete(p.id);notify('Folder deleted');refresh()
       }
       if(el.dataset.retry){await api('files/'+el.dataset.retry+'/retry','POST',{});refresh()}
+      if(el.dataset.cancelUpload){
+        const f=p.files.find(x=>x.id===el.dataset.cancelUpload);if(!f)return
+        if(!await confirmDialog('Cancel the upload of “'+f.name+'”?','The parts uploaded so far are deleted and the '+bytes(f.bytes)+' it reserved is freed. To add the file later, upload it again.','Cancel upload',true,'Keep it'))return
+        forgetAsset(f.id)
+        await api('files/'+f.id+'/delete','POST',{});notify('Upload cancelled');refresh()
+      }
       if(el.dataset.manage){
         const f=p.files.find(x=>x.id===el.dataset.manage)!
         const isImage=f.mime.startsWith('image/')||/\.(jpe?g|png|webp|heic|avif)$/i.test(f.name)

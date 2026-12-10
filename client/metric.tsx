@@ -7,17 +7,16 @@ import { api, busyForm, dialog, esc, icon, message, notify } from './ui.ts'
 interface Booking { at: number, service: string, cents: number, currency: string }
 interface Marker { id: string, date: string, label: string }
 
-const DAYS = 180 // twice the longest period, so 90 days has 90 before it to compare with
+// The card's period buttons, and its data: twice the longest period, so each period has one before it to compare with.
+// On the Overview: 7, 30 and 90 days. In Analytics the card follows the page's period (30 days, 90 days or 12 months).
+const PERIODS: Record<number, number[]> = { 0: [7, 30, 90], 30: [7, 30], 90: [30, 90], 365: [30, 90, 365] }
 const MAX_SEGMENTS = 4 // the card has four swatches
 
 const dayKey = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 
 // Daily booked value per service, in the creator's main currency, oldest first.
-function series(bookings: Booking[], start: Date) {
-  // Mixed currencies can't be summed; show the one with the most booked value.
-  const byCurrency = new Map<string, number>()
-  for (const b of bookings) byCurrency.set(b.currency, (byCurrency.get(b.currency) || 0) + b.cents)
-  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0][0]
+function series(bookings: Booking[], start: Date, DAYS: number, currency: string) {
+  // Mixed currencies can't be summed: the chart uses the studio's main currency, the same one as every other figure.
   const rows = bookings.filter(b => b.currency === currency)
 
   // The biggest services get their own segment; the rest share "Other".
@@ -61,7 +60,7 @@ function addMarkerDialog(): Promise<Marker | null> {
   })
 }
 
-function BookedRevenue({ series: { data, segments, currency }, initialMarkers }: { series: ReturnType<typeof series>, initialMarkers: Marker[] }) {
+function BookedRevenue({ series: { data, segments, currency }, initialMarkers, periods, initial }: { series: ReturnType<typeof series>, initialMarkers: Marker[], periods: number[], initial: number }) {
   const [markers, setMarkers] = useState(initialMarkers)
   const sorted = (list: Marker[]) => [...list].sort((a, b) => a.date.localeCompare(b.date))
   const add = async () => {
@@ -77,7 +76,7 @@ function BookedRevenue({ series: { data, segments, currency }, initialMarkers }:
     } catch (e) { notify(message(e)) }
   }
   return <>
-    <MetricCard className="max-w-none" label="Booked revenue" segments={segments} data={data} events={markers.map(m => ({ date: m.date, label: m.label }))} currency={currency} format="currency" />
+    <MetricCard className="max-w-none" label="Booked revenue" periods={periods} defaultPeriod={initial} segments={segments} data={data} events={markers.map(m => ({ date: m.date, label: m.label }))} currency={currency} format="currency" />
     <div className="ov-markers">
       <span className="subtle">Markers</span>
       {markers.length
@@ -93,13 +92,14 @@ function BookedRevenue({ series: { data, segments, currency }, initialMarkers }:
 let root: Root | null = null
 export function unmountBookedRevenue() { root?.unmount(); root = null }
 
-export async function mountBookedRevenue(host: HTMLElement) {
+export async function mountBookedRevenue(host: HTMLElement, days = 0) {
   // The overview re-renders by replacing its HTML, so drop the last card's root first.
   root?.unmount(); root = null
+  const periods = PERIODS[days] || PERIODS[0], DAYS = 2 * periods[periods.length - 1]
   const now = new Date()
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DAYS - 1))
-  const [{ booked }, { markers }] = await Promise.all([
-    api<{ booked: Booking[] }>('crm/booked?from=' + start.getTime()),
+  const [{ booked, currency }, { markers }] = await Promise.all([
+    api<{ booked: Booking[], currency: string }>('crm/booked?from=' + start.getTime()),
     api<{ markers: Marker[] }>('crm/markers'),
   ])
   if (!host.isConnected) return
@@ -111,5 +111,5 @@ export async function mountBookedRevenue(host: HTMLElement) {
     return
   }
   root = createRoot(host)
-  root.render(<BookedRevenue series={series(booked, start)} initialMarkers={markers} />)
+  root.render(<BookedRevenue series={series(booked, start, DAYS, currency)} initialMarkers={markers} periods={periods} initial={days || 30} />)
 }

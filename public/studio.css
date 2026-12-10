@@ -2383,3 +2383,4 @@ html[data-theme=dark] .home-sky{background:var(--bg)}
 .live-actions a.disabled{opacity:.55;cursor:not-allowed}
 .reminder-status{display:block;margin-top:4px}
 .reminder-status.warn{color:var(--brand-text)}
+.ov-other{display:block;margin-top:2px}

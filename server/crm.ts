@@ -74,7 +74,7 @@ const opportunityView = (o: Row) => ({
 })
 const followupView = (f: Row) => ({
   id: f.id, client: f.client, clientName: f.client_name ?? '', opportunity: f.opportunity || '', opportunityTitle: f.opportunity_title ?? '',
-  action: f.action, due: f.due, doneAt: f.done_at ? Number(f.done_at) : 0
+  action: f.action, due: f.due, doneAt: f.done_at ? Number(f.done_at) : 0, closedReason: String(f.closed_reason || '')
 })
 const activityView = (a: Row) => ({ id: a.id, client: a.client, opportunity: a.opportunity || '', opportunityTitle: a.opportunity_title ?? '', kind: a.kind, body: a.body, authorName: a.author_name, created: Number(a.created) })
 // Gallery state is read live from the project row, so unpublishing or replacing a link shows here immediately.
@@ -384,14 +384,25 @@ async function changeStage(w: Row, id: string, b: Row) {
     if (!o) fail(404, 'Job unavailable.')
     if (o.stage === stage) return
     if (stage === 'booked' && !o.project) fail(400, 'Use “Book & create project” to book this job.')
-    if (stage === 'lost') await q('UPDATE opportunities SET stage=?,reopen_stage=?,lost_reason=?,updated=? WHERE id=?', [stage, o.stage, reason, Date.now(), o.id])
-    else await q('UPDATE opportunities SET stage=?,lost_reason=?,updated=? WHERE id=?', [stage, '', Date.now(), o.id])
-    await log(q, w, o.client, o.id, 'stage', stageNames[o.stage] + ' → ' + stageNames[stage] + (stage === 'lost' && reason ? ' · ' + reason : ''))
+    let closed = 0
+    if (stage === 'lost') {
+      await q('UPDATE opportunities SET stage=?,reopen_stage=?,lost_reason=?,updated=? WHERE id=?', [stage, o.stage, reason, Date.now(), o.id])
+      // A lost job's open follow-ups close with it, so they stop showing as due; reopening the job brings them back.
+      closed = (await q("UPDATE followups SET done_at=?,closed_reason='lost',updated=? WHERE opportunity=? AND owner=? AND done_at IS NULL RETURNING id", [Date.now(), Date.now(), o.id, w.id])).length
+    } else {
+      await q('UPDATE opportunities SET stage=?,lost_reason=?,updated=? WHERE id=?', [stage, '', Date.now(), o.id])
+      if (o.stage === 'lost') await restoreFollowups(q, w, o.id)
+    }
+    await log(q, w, o.client, o.id, 'stage', stageNames[o.stage] + ' → ' + stageNames[stage] + (stage === 'lost' && reason ? ' · ' + reason : '') + (closed ? ' · ' + closed + ' follow-up' + (closed === 1 ? '' : 's') + ' closed' : ''))
     await touch(q, o.client)
   })
   return json({ ok: true })
 }
 
+// Follow-ups closed only because their job was lost come back when it's reopened.
+async function restoreFollowups(q: Q, w: Row, opportunity: string) {
+  return (await q("UPDATE followups SET done_at=NULL,closed_reason='',updated=? WHERE opportunity=? AND owner=? AND closed_reason='lost' RETURNING id", [Date.now(), opportunity, w.id])).length
+}
 async function reopen(w: Row, id: string) {
   await transaction(async q => {
     const [o] = await q('UPDATE opportunities SET updated=updated WHERE id=? AND owner=? RETURNING *', [id, w.id])
@@ -401,7 +412,8 @@ async function reopen(w: Row, id: string) {
     if (next === 'booked' && !o.project) next = 'proposal'
     if (next === 'lost') next = 'conversation'
     await q('UPDATE opportunities SET stage=?,lost_reason=?,reopen_stage=?,updated=? WHERE id=?', [next, '', '', Date.now(), o.id])
-    await log(q, w, o.client, o.id, 'stage', 'Reopened → ' + stageNames[next])
+    const back = await restoreFollowups(q, w, o.id)
+    await log(q, w, o.client, o.id, 'stage', 'Reopened → ' + stageNames[next] + (back ? ' · ' + back + ' follow-up' + (back === 1 ? '' : 's') + ' reopened' : ''))
     await touch(q, o.client)
   })
   return json({ ok: true })
@@ -475,19 +487,36 @@ function periodDays(url: URL) {
   return n
 }
 
-// The last N days (30 by default) against the N before them. Money is reported in the currency
-// with the most booked value, since different currencies can't be added together.
+// Different currencies can't be added together, so every money figure (overview tiles, analytics, the revenue chart)
+// uses one main currency: the one with the most booked value across all of the studio's jobs, falling back to the
+// currency of its open jobs, then USD. One answer for the whole studio, so two sections never pick different ones.
+async function mainCurrency(owner: string) {
+  const [top] = await query("SELECT currency,SUM(value_cents) AS v FROM opportunities WHERE owner=? AND stage='booked' GROUP BY currency ORDER BY v DESC,currency LIMIT 1", [owner])
+  if (top && Number(top.v) > 0) return String(top.currency)
+  const [open] = await query("SELECT currency,COUNT(*) AS n FROM opportunities WHERE owner=? AND stage<>'lost' GROUP BY currency ORDER BY n DESC,currency LIMIT 1", [owner])
+  return String(open?.currency || 'USD')
+}
+// Bookings in other currencies, totalled per currency, so the page can say what the main-currency figures leave out.
+function others(rows: Row[], currency: string) {
+  const m = new Map<string, { currency: string, cents: number, count: number }>()
+  for (const r of rows) {
+    if (r.currency === currency) continue
+    const e = m.get(r.currency) || { currency: String(r.currency), cents: 0, count: 0 }
+    e.cents += Number(r.value_cents); e.count++; m.set(r.currency, e)
+  }
+  return [...m.values()].sort((a, b) => b.cents - a.cents)
+}
+
+// The last N days (30 by default) against the N before them.
 async function stats(w: Row, days = STATS_DAYS) {
   const now = Date.now(), cut = now - days * DAY_MS, since = now - 2 * days * DAY_MS
-  const [booked, inquiries, delivered, [prefs]] = await Promise.all([
+  const [booked, inquiries, delivered, [prefs], currency] = await Promise.all([
     query("SELECT booked_at,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
     query('SELECT created,stage FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
     query('SELECT delivered_at FROM projects WHERE owner=? AND delivered_at>=?', [w.id, since]),
     query('SELECT overview_widgets FROM workspaces WHERE id=?', [w.id]),
+    mainCurrency(w.id),
   ])
-  const byCurrency = new Map<string, number>()
-  for (const r of booked) byCurrency.set(r.currency, (byCurrency.get(r.currency) || 0) + Number(r.value_cents))
-  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] || 'USD'
   const period = (from: number, to: number) => {
     const inside = (t: unknown) => Number(t) >= from && Number(t) < to
     const sales = booked.filter(r => inside(r.booked_at) && r.currency === currency)
@@ -495,10 +524,12 @@ async function stats(w: Row, days = STATS_DAYS) {
     return {
       revenue: sales.reduce((s, r) => s + Number(r.value_cents), 0),
       priced: sales.filter(r => Number(r.value_cents) > 0).length,
+      unpriced: sales.filter(r => !Number(r.value_cents)).length,
       booked: booked.filter(r => inside(r.booked_at)).length,
       completed: delivered.filter(r => inside(r.delivered_at)).length,
       inquiries: asked.length,
       converted: asked.filter(r => r.stage === 'booked').length,
+      other: others(booked.filter(r => inside(r.booked_at)), currency),
     }
   }
   let widgets: string[] | null = null
@@ -506,18 +537,17 @@ async function stats(w: Row, days = STATS_DAYS) {
   return json({ days, currency, current: period(cut, now + 1), previous: period(since, cut), widgets: widgets ?? overviewWidgets.filter(x => x !== 'chart') })
 }
 
-// Analytics: where the work comes from and where it goes, for inquiries that arrived in the last N days.
-// Money is counted in the main currency (the one with the most booked value), like the overview tiles.
+// Analytics: where the work comes from and where it goes. Inquiry counts and conversion follow the inquiries that
+// arrived in the last N days; booked value follows the jobs booked in the last N days, whenever they first came in,
+// so it matches booked revenue on the overview. Money is in the studio's main currency, like the overview tiles.
 async function analytics(w: Row, days: number) {
   const since = Date.now() - days * DAY_MS
-  const [cohort, booked, open] = await Promise.all([
+  const [cohort, booked, open, currency] = await Promise.all([
     query('SELECT stage,source,lost_reason FROM opportunities WHERE owner=? AND created>=?', [w.id, since]),
     query("SELECT service,source,value_cents,currency,created,booked_at FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=?", [w.id, since]),
     query("SELECT stage,value_cents,currency FROM opportunities WHERE owner=? AND stage IN ('new','conversation','proposal')", [w.id]),
+    mainCurrency(w.id),
   ])
-  const byCurrency = new Map<string, number>()
-  for (const r of booked) byCurrency.set(r.currency, (byCurrency.get(r.currency) || 0) + Number(r.value_cents))
-  const currency = [...byCurrency].sort((a, b) => b[1] - a[1])[0]?.[0] || open[0]?.currency || 'USD'
   const money = (rows: Row[]) => rows.filter(r => r.currency === currency).reduce((n, r) => n + Number(r.value_cents), 0)
   const group = <T,>(rows: Row[], key: (r: Row) => string, make: (k: string, rows: Row[]) => T) => {
     const m = new Map<string, Row[]>()
@@ -525,11 +555,17 @@ async function analytics(w: Row, days: number) {
     return [...m].map(([k, rs]) => make(k, rs))
   }
   const label = (v: unknown) => String(v || '').trim()
-  const sources = group(cohort, r => label(r.source), (name, rs) => ({ name, inquiries: rs.length, booked: rs.filter(r => r.stage === 'booked').length }))
-  const sourceValue = new Map(group(booked, r => label(r.source), (k, rs) => [k, money(rs)] as const))
+  // A source appears when it brought inquiries in the period or booked work in it; a job that came in earlier and
+  // booked now still credits its source's booked value.
+  const asked = new Map(group(cohort, r => label(r.source), (k, rs) => [k, rs] as const))
+  const sold = new Map(group(booked, r => label(r.source), (k, rs) => [k, rs] as const))
+  const sources = [...new Set([...asked.keys(), ...sold.keys()])].map(name => {
+    const rs = asked.get(name) || [], bs = sold.get(name) || []
+    return { name, inquiries: rs.length, booked: rs.filter(r => r.stage === 'booked').length, bookedInPeriod: bs.length, value: money(bs) }
+  })
   const speed = booked.filter(r => Number(r.booked_at) >= Number(r.created)).map(r => (Number(r.booked_at) - Number(r.created)) / DAY_MS)
   return json({
-    days, currency,
+    days, currency, other: others(booked, currency),
     funnel: {
       inquiries: cohort.length,
       open: cohort.filter(r => ['new', 'conversation', 'proposal'].includes(r.stage)).length,
@@ -537,8 +573,9 @@ async function analytics(w: Row, days: number) {
       lost: cohort.filter(r => r.stage === 'lost').length,
     },
     pipeline: (['new', 'conversation', 'proposal'] as const).map(stage => { const rs = open.filter(r => r.stage === stage); return { stage, count: rs.length, value: money(rs) } }),
-    sources: sources.map(s => ({ ...s, value: sourceValue.get(s.name) || 0 })).sort((a, b) => b.inquiries - a.inquiries || b.value - a.value),
-    services: group(booked, r => label(r.service), (name, rs) => ({ name, count: rs.length, value: money(rs) })).sort((a, b) => b.value - a.value || b.count - a.count),
+    sources: sources.sort((a, b) => b.inquiries - a.inquiries || b.value - a.value),
+    // In the main currency only, so each row's job count matches its value; other currencies are named beside it.
+    services: group(booked.filter(r => r.currency === currency), r => label(r.service), (name, rs) => ({ name, count: rs.length, value: money(rs) })).sort((a, b) => b.value - a.value || b.count - a.count),
     lostReasons: group(cohort.filter(r => r.stage === 'lost'), r => label(r.lost_reason), (name, rs) => ({ name, count: rs.length })).sort((a, b) => b.count - a.count),
     daysToBook: speed.length ? Math.round(speed.reduce((a, b) => a + b, 0) / speed.length * 10) / 10 : null,
   })
@@ -591,7 +628,7 @@ async function bookedSince(w: Row, url: URL) {
   const from = Number(url.searchParams.get('from') || 0)
   if (!Number.isFinite(from)) fail(400, 'Choose a valid period.')
   const rows = await query("SELECT booked_at,service,value_cents,currency FROM opportunities WHERE owner=? AND stage='booked' AND booked_at>=? ORDER BY booked_at LIMIT 5000", [w.id, from])
-  return json({ booked: rows.map(r => ({ at: Number(r.booked_at), service: String(r.service || ''), cents: Number(r.value_cents), currency: String(r.currency) })) })
+  return json({ currency: await mainCurrency(w.id), booked: rows.map(r => ({ at: Number(r.booked_at), service: String(r.service || ''), cents: Number(r.value_cents), currency: String(r.currency) })) })
 }
 
 async function listClients(w: Row, search: string) {

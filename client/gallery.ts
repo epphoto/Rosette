@@ -13,9 +13,16 @@ export function collectionLabel(files:{mime:string,name:string}[]){
 }
 // Photos open as photos: no play button, and labelled by what they are.
 const isImage=(f:Asset)=>f.mime.startsWith('image/')||/\.(png|webp|jpe?g|heic|avif)$/i.test(f.name)
+// This browser's own id for gallery hearts: each person opening a shared link keeps their own loved photos.
+// Kept in localStorage; if storage is blocked, it lasts for this page only.
+let visitorFallback=''
+function visitor(){
+  try{let v=localStorage.getItem('rosette-visitor');if(!v){v=crypto.randomUUID();localStorage.setItem('rosette-visitor',v)};return v}
+  catch{return visitorFallback||=crypto.randomUUID()}
+}
 export async function galleryView(root:HTMLElement,token:string,project=''){
   // The sample galleries (/g/sample…) come from the sample studio's snapshot: see demo.ts.
-  const demo=DEMO&&!project,g:Gallery=await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token))
+  const demo=DEMO&&!project,g:Gallery=await api(project?'projects/'+project+'/preview':'gallery/'+encodeURIComponent(token)+'?v='+visitor())
   const url=(f:Asset,kind:string)=>mediaPath(f.id,kind,project?'':token)
   const get=(id:string)=>g.files.find(a=>a.id===id)
   const feature=get(g.featured)
@@ -36,7 +43,7 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
   const midnight=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()
   const left=g.expires?Math.round((midnight(new Date(g.expires+'T12:00:00'))-midnight(new Date()))/86400000):Infinity
   const closing=g.expires&&left<=7?'<div class="closing-notice">'+icon('clock',16)+'<span>'+(left<=0?'This gallery closes <b>tonight</b>.':left===1?'This gallery closes <b>tomorrow</b>, '+dateText(g.expires)+'.':'This gallery closes in <b>'+left+' days</b>, on '+dateText(g.expires)+'.')+(g.downloads?' Download your photos to keep them.':'')+'</span></div>':''
-  const zipHref=(onlyLoved:boolean)=>'/api/'+base+'/zip'+(onlyLoved?'?loved=1':'')
+  const zipHref=(onlyLoved:boolean)=>'/api/'+base+'/zip'+(onlyLoved?'?loved=1&v='+visitor():'')
   const total=g.files.reduce((n,f)=>n+(f.bytes||0),0)
   const downloadAll=()=>g.downloads&&g.files.length>1?'<span class="download-all">'+(loved.size?'<a class="secondary" data-zip="loved" href="'+(live?esc(zipHref(true)):'#')+'" download>'+icon('heart',16)+'Download loved ('+loved.size+')</a>':'')+'<a class="primary" data-zip="all" href="'+(live?esc(zipHref(false)):'#')+'" download>'+icon('download',16)+'Download all'+(total?'<small>'+bytes(total)+'</small>':'')+'</a></span>':''
   const download=(f:Asset,compact=false)=>g.downloads?'<a class="'+(compact?'download-small':'secondary')+'" href="'+esc(url(f,'original'))+'" download="'+esc(f.name)+'" '+(compact?'aria-label="Download original '+esc(f.name)+'"':'')+'>'+icon('download',17)+(compact?'':'Download original')+'</a>':''
@@ -208,7 +215,7 @@ export async function galleryView(root:HTMLElement,token:string,project=''){
     const id=b.dataset.heart!,on=!loved.has(id),before=new Set(loved)
     if(on)loved.add(id);else loved.delete(id)
     paintHearts();if(lovedOnly&&!on)render()
-    try{loved=new Set((await api<{hearts:string[]}>(base+'/heart','POST',{file:id,on})).hearts);paintHearts()}
+    try{loved=new Set((await api<{hearts:string[]}>(base+'/heart','POST',{file:id,on,visitor:visitor()})).hearts);paintHearts()}
     catch(err){loved=before;paintHearts();notify(message(err))}
   }
   root.addEventListener('click',onHeart,true)

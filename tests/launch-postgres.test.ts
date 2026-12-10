@@ -54,6 +54,15 @@ test('pre-launch fixes on PostgreSQL', { skip: !url && 'Set TEST_DATABASE_URL to
       assert.equal((await query('SELECT status FROM emails WHERE project=?', [project]))[0].status, 'sent')
     } finally { globalThis.fetch = realFetch; delete process.env.RESEND_API_KEY; delete process.env.MAIL_FROM }
   })
+  await t.test('hearts are kept per visitor after the hearts table is rebuilt', async () => {
+    const asset = randomUUID()
+    await query("INSERT INTO assets(id,project,filename,bytes,mime,folder,object_key,upload_id,part_size,fingerprint,state,created) VALUES(?,?,?,?,?,?,?,?,?,?,'ready',?)", [asset, project, 'h.jpg', 1, 'image/jpeg', 'Final Deliverables', randomUUID(), '', 0, randomUUID().replace(/-/g, '').padEnd(64, '0'), Date.now()])
+    const love = (v: string) => query('INSERT INTO hearts(project,asset,visitor,created) VALUES(?,?,?,?) ON CONFLICT(project,asset,visitor) DO NOTHING', [project, asset, v, Date.now()])
+    await Promise.all([love('a'), love('a'), love('b')])
+    const { heartsFor, visitorHearts } = await import('../server/replies.ts')
+    assert.deepEqual(await heartsFor(project), [asset]); assert.deepEqual(await visitorHearts(project, 'b'), [asset])
+    assert.equal((await query('SELECT visitor FROM hearts WHERE project=?', [project])).length, 2)
+  })
   await t.test('deleting the project removes its queued emails with it', async () => {
     await query('DELETE FROM assets WHERE project=?', [project]); await query('DELETE FROM projects WHERE id=?', [project])
     assert.equal((await query('SELECT id FROM emails WHERE project=?', [project])).length, 0)

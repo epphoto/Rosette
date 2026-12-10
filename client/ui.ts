@@ -3,7 +3,7 @@ export interface Asset {id:string;name:string;bytes:number;mime:string;folder:st
 export interface Draft {message:string;featured:string;sections:{name:string;items:string[]}[];coverFile?:string;coverFocus?:{x:number,y:number}}
 export interface Project {closed:boolean;id:string;title:string;client:string;clientId?:string;date:string;cover:string;posterId:string;published:boolean;pending:boolean;summary:Summary;available:Availability;publishedAt:number|null;items:number;liveItems:number;token:string;downloads:boolean;updated:number;count:number}
 export interface Note {id:string;reaction:string;label:string;message:string;name:string;created:number}
-export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expired:boolean;reminderEmail:string;reminderTo:string;recipients:{name:string,email:string}[];emails:EmailStatus[];closed:boolean}
+export interface Detail extends Project {files:Asset[];folders:string[];draft:Draft;live:Draft|null;revision:number;job:{id:string,title:string,stage:string}|null;clientEmail:string;hearts:string[];notes:Note[];expires:string;expiresAt:number;reminded:number;expired:boolean;reminderEmail:string;reminderTo:string;recipients:{name:string,email:string}[];emails:EmailStatus[];closed:boolean}
 // The latest emails Rosette sent (or is still trying to send) about this gallery.
 export interface EmailStatus {kind:string;to:string;status:'queued'|'retrying'|'sent'|'failed'|'skipped';attempts:number;at:number;error:string}
 export interface Workspace {id:string;email:string;name:string;logo:string;accent:string}
@@ -115,9 +115,17 @@ function validate(form:HTMLFormElement){
   })
   ;(first as HTMLElement|null)?.focus();return !first
 }
-export function confirmDialog(title:string,body:string,yes:string,danger=false){
+// Views that hold unsaved work register here; the router runs (and waits for) them before showing the next view, so a
+// pending save lands first and the next view loads with it. Each runs once, then is dropped with its listeners.
+const leaving=new Set<()=>Promise<void>|void>()
+export function onLeave(fn:()=>Promise<void>|void){leaving.add(fn)}
+export async function leaveView(timeout=5000){
+  const fns=[...leaving];leaving.clear()
+  if(fns.length)await Promise.race([Promise.allSettled(fns.map(f=>f())),new Promise(r=>setTimeout(r,timeout))])
+}
+export function confirmDialog(title:string,body:string,yes:string,danger=false,no='Cancel'){
   return new Promise<boolean>(resolve=>{
-    const d=dialog(title,'<p class="dialog-note">'+body+'</p><div class="dialog-actions"><button class="secondary" data-no>Cancel</button><button class="'+(danger?'danger-btn':'primary')+'" data-yes>'+esc(yes)+'</button></div>')
+    const d=dialog(title,'<p class="dialog-note">'+body+'</p><div class="dialog-actions"><button class="secondary" data-no>'+esc(no)+'</button><button class="'+(danger?'danger-btn':'primary')+'" data-yes>'+esc(yes)+'</button></div>')
     let answer=false
     d.querySelector('[data-no]')!.addEventListener('click',()=>d.close())
     d.querySelector('[data-yes]')!.addEventListener('click',()=>{answer=true;d.close()})

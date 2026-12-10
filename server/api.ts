@@ -39,7 +39,7 @@ export async function handle(req:Request):Promise<Response>{
     if(route==='media'&&method==='GET')return await media(req,id,action)
     if(route==='serve'&&method==='GET')return await serve(req,id)
     if(route==='gallery'&&action)return await galleryAction(req,id,action,clientIp(req))
-    if(route==='gallery'&&method==='GET')return await gallery(id)
+    if(route==='gallery'&&method==='GET')return await gallery(id,undefined,url.searchParams.get('v')||'')
     if(route==='waitlist'&&!id&&method==='POST')return await joinWaitlist(await body(req),siteOrigin(req),clientIp(req))
     if(route==='form'&&id&&!action&&method==='GET')return await formPage(id)
     if(route==='form'&&id&&!action&&method==='POST')return await submitForm(id,await body(req),clientIp(req))

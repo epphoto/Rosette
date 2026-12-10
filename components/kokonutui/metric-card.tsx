@@ -309,7 +309,7 @@ function readOf(
   const value = total(info.now, span);
   const compare = total(info.before, span);
   const event = day ? events.find((e) => e.date === day.date) : undefined;
-  let caption = `vs previous ${period} days`;
+  let caption = period === 365 ? "vs the previous 12 months" : `vs previous ${period} days`;
   if (ranged && span) {
     const days = span.hi - span.lo + 1;
     caption = `${formatShort(info.current[span.lo].date)} – ${formatShort(info.current[span.hi].date)} vs prior ${days} days`;
@@ -659,7 +659,7 @@ export default function MetricCard({
               onClick={() => choosePeriod(days)}
               type="button"
             >
-              {days}D
+              {days === 365 ? "1Y" : `${days}D`}
             </button>
           ))}
         </div>

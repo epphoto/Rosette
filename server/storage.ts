@@ -93,7 +93,12 @@ export async function removeObjects(keys:string[]){
   if(!list.length)return
   if(!cloud){await Promise.all(list.map(k=>rm(localPath(k),{force:true})));return}
   const {sdk,client,Bucket}=await s3()
-  for(let i=0;i<list.length;i+=1000)await client.send(new sdk.DeleteObjectsCommand({Bucket,Delete:{Objects:list.slice(i,i+1000).map(Key=>({Key})),Quiet:true}}))
+  // A batch delete answers 200 even when some keys failed; those come back in Errors and count as a failure.
+  for(let i=0;i<list.length;i+=1000){
+    const r=await client.send(new sdk.DeleteObjectsCommand({Bucket,Delete:{Objects:list.slice(i,i+1000).map(Key=>({Key})),Quiet:true}}))
+    const failed=(r.Errors||[]).filter(e=>e.Code!=='NoSuchKey')
+    if(failed.length)throw new Error('Storage could not delete '+failed.length+' object(s): '+(failed[0].Code||'')+' '+(failed[0].Message||''))
+  }
 }
 export async function readObject(key:string,range?:string|null){
   if(cloud){

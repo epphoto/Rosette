@@ -240,7 +240,7 @@ async function stageRequest(job: Job, stage: string, reason: string, sel: HTMLSe
   catch (e) { notify(message(e)); if (sel) { sel.value = job.stage; sel.disabled = false } }
 }
 function markLost(job: Job, cancelled: () => void, refresh: () => void) {
-  const d = dialog('Mark “' + job.title + '” lost', '<form class="form"><label>Reason <small>Optional</small><input name="reason" maxlength="400" placeholder="e.g. Went with another studio, budget moved"></label><p class="dialog-note">You can reopen this job later.</p><div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button class="primary" type="submit">Mark lost</button></div></form>')
+  const d = dialog('Mark “' + job.title + '” lost', '<form class="form"><label>Reason <small>Optional</small><input name="reason" maxlength="400" placeholder="e.g. Went with another studio, budget moved"></label><p class="dialog-note">Its open follow-ups close with it. You can reopen this job later, and they come back.</p><div class="form-error" role="alert"></div><div class="dialog-actions"><button type="button" class="secondary" data-cancel>Cancel</button><button class="primary" type="submit">Mark lost</button></div></form>')
   const f = d.querySelector('form')!
   let saved = false
   f.querySelector('[data-cancel]')!.addEventListener('click', () => d.close())
