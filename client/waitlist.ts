@@ -1,6 +1,6 @@
 // The pre-launch waiting list. A page of its own: the wordmark is not a link and nothing here
 // leads into the rest of Rosette (only the privacy notice), so it can be shared and advertised before the product opens.
-// The server sends the markup (waitlist-markup.ts); this attaches the form and Explore demo, which scrolls to the sample
+// The server sends the markup (waitlist-markup.ts); this attaches the form and View demo, which scrolls to the sample
 // studio shown below (/demo, the real studio on sample data, framed; it reads no account data).
 import { api, busyForm, copyLink, esc, icon, ROSETTE_MARK } from './ui.ts'
 import { waitlistHtml } from './waitlist-markup.ts'
