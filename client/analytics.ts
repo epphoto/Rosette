@@ -43,11 +43,11 @@ export async function analyticsView(root: HTMLElement, period?: string) {
   const funnel = f.inquiries
     ? '<ul class="an-rows">' + ([['Booked', f.booked, 'booked'], ['Still open', f.open, 'open'], ['Lost', f.lost, 'lost']] as const).map(([l, n, c]) => '<li class="' + c + '"><span>' + l + '</span>' + bar(n, f.inquiries) + '<b>' + n + '</b><small>' + pct(n, f.inquiries) + '</small></li>').join('') + '</ul>' +
       '<p class="an-note">' + (a.daysToBook === null ? 'No bookings in this period yet.' : 'Jobs booked in this period took <b>' + (a.daysToBook < 1 ? 'under a day' : a.daysToBook + ' ' + (a.daysToBook === 1 ? 'day' : 'days')) + '</b> on average from inquiry to booking.') + '</p>'
-    : empty('No inquiries in the last ' + label + '. ', '<a class="textlink" href="#crm/pipeline">Log one in Clients</a>')
+    : empty('No inquiries in the last ' + label + '. ', '<a class="textlink" href="#pipeline">Log one in Pipeline</a>')
 
   const pipeline = openTotal
     ? '<ul class="an-rows">' + a.pipeline.map(s => '<li><span>' + STAGES[s.stage] + '</span>' + bar(s.count, maxStage) + '<b>' + s.count + '</b><small>' + (s.value ? cur(s.value) : '') + '</small></li>').join('') + '</ul>' +
-      '<p class="an-note"><b>' + plural(openTotal, 'open job') + '</b>' + (openValue ? ' worth ' + cur(openValue) : '') + '. <a class="textlink" href="#crm/pipeline">Open the pipeline</a></p>'
+      '<p class="an-note"><b>' + plural(openTotal, 'open job') + '</b>' + (openValue ? ' worth ' + cur(openValue) : '') + '. <a class="textlink" href="#pipeline">Open the pipeline</a></p>'
     : empty('No open jobs right now.')
 
   const sources = a.sources.length

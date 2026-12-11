@@ -27,7 +27,7 @@ try {
   const go = async h => { await ev(`location.hash=${JSON.stringify(h)},1`); await sleep(1300) }
   const P = Object.values(IDS.projects), J = Object.values(IDS.jobs)
   const clients = (await ev(`fetch('/api/crm/clients').then(r=>r.json())`)).clients.map(c => c.id)
-  for (const h of ['#calendar', '#projects', '#galleries', '#crm/followups', '#crm/pipeline', '#crm/clients', '#analytics', '#settings', '#settings/account', '#overview',
+  for (const h of ['#calendar', '#projects', '#galleries', '#crm/followups', '#pipeline', '#crm/clients', '#analytics', '#settings', '#settings/account', '#overview',
     ...P.flatMap(p => ['#project/' + p + '/files', '#project/' + p + '/gallery']), ...J.map(j => '#crm/job/' + j), ...clients.map(c => '#crm/client/' + c)]) await go(h)
   // Reads that take a range or period: one wide calendar, and each analytics period.
   const extra = [`crm/calendar?from=${day(-400)}&to=${day(400)}`, ...[30, 90, 365].flatMap(d => [`crm/stats?days=${d}`, `crm/analytics?days=${d}`]), 'crm/inquiry-form', 'crm/opportunities', 'crm/followups',

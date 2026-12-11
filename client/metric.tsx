@@ -107,7 +107,7 @@ export async function mountBookedRevenue(host: HTMLElement, days = 0) {
   if (!booked.length) {
     // Nothing to chart yet: say what fills it instead of leaving a gap.
     // One compact row until there's something to chart, so Recent projects stays high on the page.
-    host.innerHTML = '<div class="ov-chart-empty">' + icon('calendar', 16) + '<p><b>Booked revenue</b> charts here by day and service once you book a job with a value.</p><a class="textlink" href="#crm/pipeline">Open Clients ' + icon('arrow', 13) + '</a></div>'
+    host.innerHTML = '<div class="ov-chart-empty">' + icon('calendar', 16) + '<p><b>Booked revenue</b> charts here by day and service once you book a job with a value.</p><a class="textlink" href="#pipeline">Open Clients ' + icon('arrow', 13) + '</a></div>'
     return
   }
   root = createRoot(host)

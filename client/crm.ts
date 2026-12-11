@@ -60,12 +60,14 @@ function wireQuickDates(scope: HTMLElement, input: HTMLInputElement) {
 }
 
 // ---------- shell ----------
+// The Pipeline page has its own sidebar tab: same actions, no client sections.
 function header(root: HTMLElement, active: string, subtitle: string) {
-  root.innerHTML = '<div class="headrow"><div><h1>Clients</h1><p>' + esc(subtitle) + '</p></div><div class="head-actions"><button class="secondary" data-inquiry-form aria-haspopup="dialog">' + icon('link', 16) + 'Inquiry form</button><button class="primary" data-add-inquiry>' + icon('plus', 16) + 'Add inquiry</button></div></div>' +
-    '<nav class="tabs" aria-label="Client sections">' + [['', 'Follow-ups', 'calendar'], ['pipeline', 'Pipeline', 'columns'], ['clients', 'All clients', 'users']].map(([h, l, i]) => '<a href="#crm' + (h ? '/' + h : '') + '" class="' + (active === (h || 'overview') ? 'active' : '') + '" ' + (active === (h || 'overview') ? 'aria-current="page"' : '') + '>' + icon(i, 17) + l + '</a>').join('') + '</nav><div class="crm-body"></div>'
+  const board = active === 'pipeline'
+  root.innerHTML = '<div class="headrow"><div><h1>' + (board ? 'Pipeline' : 'Clients') + '</h1><p>' + esc(subtitle) + '</p></div><div class="head-actions"><button class="secondary" data-inquiry-form aria-haspopup="dialog">' + icon('link', 16) + 'Inquiry form</button><button class="primary" data-add-inquiry>' + icon('plus', 16) + 'Add inquiry</button></div></div>' +
+    (board ? '' : '<nav class="tabs" aria-label="Client sections">' + [['', 'Follow-ups', 'calendar'], ['clients', 'All clients', 'users']].map(([h, l, i]) => '<a href="#crm' + (h ? '/' + h : '') + '" class="' + (active === (h || 'overview') ? 'active' : '') + '" ' + (active === (h || 'overview') ? 'aria-current="page"' : '') + '>' + icon(i, 17) + l + '</a>').join('') + '</nav>') + '<div class="crm-body"></div>'
   root.querySelector('[data-add-inquiry]')!.addEventListener('click', () => inquiryForm())
   root.querySelector('[data-inquiry-form]')!.addEventListener('click', () => void formSharing())
-  setCrumbs([['Clients', '#crm/clients'], [active === 'pipeline' ? 'Pipeline' : active === 'clients' ? 'All clients' : 'Follow-ups', '']], root)
+  setCrumbs(board ? [['Pipeline', '']] : [['Clients', '#crm/clients'], [active === 'clients' ? 'All clients' : 'Follow-ups', '']], root)
   return root.querySelector<HTMLElement>('.crm-body')!
 }
 
@@ -133,7 +135,7 @@ async function overviewView(root: HTMLElement, refresh: () => void) {
     '<section class="crm-section" aria-labelledby="value-title"><div class="section-title"><h2 id="value-title">Pipeline value</h2><label class="period">Booked period <select data-period>' + (Object.keys(periodNames) as Period[]).map(p => '<option value="' + p + '" ' + (p === period ? 'selected' : '') + '>' + periodNames[p] + '</option>').join('') + '</select></label></div>' +
     '<div class="metrics crm-metrics"><div class="metric"><span>' + icon('columns') + 'Open pipeline · estimated</span><b>' + esc(moneyList(data.open)) + '</b><small>' + openCount + ' open job' + (openCount === 1 ? '' : 's') + ' not yet booked</small></div>' +
     '<div class="metric"><span>' + icon('check') + 'Booked · ' + periodNames[period].toLowerCase() + '</span><b>' + esc(moneyList(data.booked)) + '</b><small>' + bookedCount + ' booking' + (bookedCount === 1 ? '' : 's') + ' · estimated value, not payments collected</small></div></div></section>' +
-    '<section class="crm-section" aria-labelledby="close-title"><div class="section-title"><h2 id="close-title">Close to booking</h2><a class="textlink" href="#crm/pipeline">Open pipeline</a></div>' +
+    '<section class="crm-section" aria-labelledby="close-title"><div class="section-title"><h2 id="close-title">Close to booking</h2><a class="textlink" href="#pipeline">Open pipeline</a></div>' +
     (data.closeToBooking.length ? '<div class="job-list">' + data.closeToBooking.map(j => jobCard(j, false)).join('') + '</div>' : '<div class="panel quiet-panel"><p>No proposals out right now. Jobs you move to “Proposal sent” show up here.</p></div>') + '</section>' + linkNotice
   wireFollowups(body, refresh); wireEstimates(body, data.closeToBooking, refresh)
   body.querySelector<HTMLSelectElement>('[data-period]')!.addEventListener('change', e => {
@@ -366,7 +368,7 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
   // Booking grows more prominent as the job gets closer to it: secondary while the inquiry is new, primary from Proposal sent.
   // A booked job without a project (its project was deleted) only needs a new project; it stays booked as it was.
   const book = canBook ? '<button class="' + (early ? 'secondary' : 'primary') + '" data-book>' + icon(j.stage === 'booked' ? 'plus' : 'check', 16) + (j.stage === 'booked' ? 'Create project' : 'Book & create project') + '</button>' : ''
-  root.innerHTML = '<div class="project-back"><a href="#crm/pipeline">' + icon('columns', 15) + 'Pipeline</a></div>' +
+  root.innerHTML = '<div class="project-back"><a href="#pipeline">' + icon('columns', 15) + 'Pipeline</a></div>' +
     '<div class="headrow"><div><h1>' + esc(j.title) + '</h1><p class="job-facts"><a href="#crm/client/' + esc(j.client) + '">' + esc(d.client.name) + '</a> · ' + [j.value ? money(j.value, j.currency) + ' estimated' : 'No estimate yet', !showInquiry && j.shootDate ? (dateState(j.stage, j.shootDate) === 'confirmed' ? 'Shoot ' : 'Requested ') + dateText(j.shootDate) : '', j.service, !showInquiry && j.source ? 'via ' + j.source : ''].filter(Boolean).map(esc).join(' · ') + '</p></div>' +
     '<div class="head-actions">' + book + (j.project ? '<a class="secondary" href="#project/' + esc(j.project) + '/files">' + icon('folder', 16) + 'Open project</a>' : '') + '<label class="stage-menu big-stage"><span>Stage</span><select data-stage-select>' + stageOptions(j.stage) + '</select></label>' +
     '<details class="job-menu"><summary class="secondary" aria-label="Job actions">' + icon('more', 16) + '<span>Job actions</span></summary><div class="job-menu-list">' + (j.stage !== 'lost' ? '<button type="button" class="plain" data-lost>Mark lost…</button>' : '') + '<button type="button" class="plain danger" data-delete-job>' + icon('trash', 14) + 'Delete job…</button></div></details></div></div>' +
@@ -385,7 +387,7 @@ async function jobView(root: HTMLElement, id: string, refresh: () => void) {
     // Notes are the creator's own. On older form inquiries they started as a copy of the message; that copy isn't shown twice.
     (j.notes && j.notes !== j.inquiry ? '<dt>Your notes</dt><dd class="pre">' + esc(j.notes) + '</dd>' : '') + '</dl>' +
     '</section></aside></div>'
-  setCrumbs([['Clients', '#crm'], [d.client.name, '#crm/client/' + j.client], [j.title, '']], root)
+  setCrumbs([['Pipeline', '#pipeline'], [j.title, '']], root)
   log.wire(root); fu.wire(root); wireFollowups(root.querySelector('.next-panel')!, refresh)
   root.querySelector('[data-add-email]')?.addEventListener('click', () => contactForm(j.client, contact || null, refresh))
   root.querySelector<HTMLButtonElement>('[data-reply-done]')?.addEventListener('click', async e => {

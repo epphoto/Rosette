@@ -58,7 +58,9 @@ export function mount(host:HTMLElement){
         show();return
       }throw e}
       if(seq!==generation)return
-      const tab=bits[0]||'overview',content=shell(root,studio,tab==='project'?'projects':tab)
+      // Old Clients › Pipeline links open the Pipeline tab; a job's page sits under Pipeline in the sidebar.
+      if(bits[0]==='crm'&&bits[1]==='pipeline'){location.replace('#pipeline');return}
+      const tab=bits[0]||'overview',content=shell(root,studio,tab==='project'?'projects':tab==='crm'&&bits[1]==='job'?'pipeline':tab)
       if(tab==='project'&&bits[1]){
         const p=await api<Detail>('projects/'+encodeURIComponent(bits[1]));if(seq!==generation)return
         activeProject=p.id
@@ -68,7 +70,8 @@ export function mount(host:HTMLElement){
           if(p.files.some(f=>f.state==='processing'))timer=window.setTimeout(()=>{if(!document.querySelector('dialog')&&!document.querySelector('.file-search input:focus'))refresh();else timer=window.setTimeout(refresh,10000)},7000)
         }else builder(space,p,bits[3]==='changes')
         document.title=p.title+' · Rosette'
-      }else if(tab==='crm'){await crmView(content,bits.slice(1),refresh);if(seq!==generation)return;document.title='Clients · Rosette'
+      }else if(tab==='pipeline'){await crmView(content,['pipeline'],refresh);if(seq!==generation)return;document.title='Pipeline · Rosette'
+      }else if(tab==='crm'){await crmView(content,bits.slice(1),refresh);if(seq!==generation)return;document.title=bits[1]==='job'?'Pipeline · Rosette':'Clients · Rosette'
       }else if(tab==='settings'){if(bits[1]==='account'){accountSettings(content,studio);document.title='Account · Rosette'}else{settings(content,studio.workspace,refresh,studio.projects);document.title='Settings · Rosette'}
       }else if(tab==='calendar'){const {calendarView}=await import('./calendar.ts');await calendarView(content,bits[1]);if(seq!==generation)return;document.title='Calendar · Rosette'
       }else if(tab==='analytics'){const {analyticsView}=await import('./analytics.ts');await analyticsView(content,bits[1]);if(seq!==generation)return;document.title='Analytics · Rosette'}
